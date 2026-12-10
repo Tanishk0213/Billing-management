@@ -1,0 +1,17 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  publish = "static"
+
+# Map /static/* used in index.html to files inside the published static/ folder
+[[redirects]]
+  from = "/static/*"
+  to = "/:splat"
+  status = 200
+
+# Proxy API requests to your Python Flask backend (replace URL if using Render instead of PythonAnywhere)
+[[redirects]]
+  from = "/api/*"
+  to = "https://tanishk1234.pythonanywhere.com/api/:splat"
+  status = 200
+  force = true

@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: nexabill-shop
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app
+    healthCheckPath: /api/health
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: SENDER_EMAIL
+        sync: false
+      - key: SHOP_NAME
+        value: My Shop
+      - key: SHOP_ADDRESS
+        value: 12, Main Road, Coimbatore - 641001 | Ph: 98765 43210

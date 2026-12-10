@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NexaBill — Smart POS &amp; Shop Ledger</title>
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css?v=4">
+  <style id="printPageStyle"></style>
+</head>
+<body>
+  <div id="login" class="center hidden">
+    <form id="loginForm" class="login">
+      <div class="login-banner">
+        <img src="/static/logo.svg" alt="NexaBill logo" class="brand-logo">
+        <div class="grow">
+          <h1 id="loginTitle"></h1>
+          <span id="loginModePill" class="badge">Sign In</span>
+        </div>
+      </div>
+      <div class="login-body">
+        <div class="seg login-tabs">
+          <button type="button" id="tabLogin" class="active">Sign In</button>
+          <button type="button" id="tabReg">Register New Shop</button>
+        </div>
+        <p id="loginHint" class="mute"></p>
+        <div id="shopBox" class="hidden">
+          <div style="margin-bottom:10px"><label>Shop name *</label><input name="shopName"></div>
+          <div style="margin-bottom:10px"><label>Shop address *</label><input name="shopAddress"></div>
+          <div><label>Shop phone number *</label><input name="shopPhone" type="tel"></div>
+        </div>
+        <div id="nameBox" class="hidden"><label>Owner name *</label><input name="name" placeholder="Owner full name"></div>
+        <div><label>Email *</label><input name="email" type="email" autocomplete="email" required></div>
+        <div>
+          <label>Password *</label>
+          <div class="pw-wrap">
+            <input id="loginPw" name="password" type="password" minlength="6" placeholder="Minimum 6 characters" autocomplete="current-password" required>
+            <button type="button" id="togglePw" class="pw-toggle" aria-label="Show password">Show</button>
+          </div>
+        </div>
+        <div id="otpBox" class="hidden">
+          <div id="otpInfo" class="otp-info"></div>
+          <label>Email verification code *</label>
+          <div class="row" style="margin:0;gap:8px;flex-wrap:nowrap">
+            <input id="otpInput" name="otp" inputmode="numeric" maxlength="6">
+            <button type="button" id="resendOtp" class="ghost" style="white-space:nowrap">Resend</button>
+          </div>
+        </div>
+        <p id="loginErr" class="login-err"></p>
+        <button id="loginBtn" class="login-submit">Login</button>
+        <div class="login-footer">
+          <span class="mute">Facing an issue?</span>
+          <button type="button" id="loginSupportBtn" class="link-btn">Contact Support</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <div id="app" class="app hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-wrap">
+          <img src="/static/logo.svg" alt="NexaBill logo" class="brand-logo">
+          <div>
+            <h2 id="shopName"></h2>
+            <span class="brand-sub">NexaBill · POS &amp; Ledger</span>
+          </div>
+        </div>
+        <div class="user-wrap">
+          <span id="who" class="user-pill"></span>
+          <button type="button" id="topSupportBtn" class="ghost">Support</button>
+          <button id="logout" class="ghost">Logout</button>
+        </div>
+      </div>
+      <nav class="side nav-rail" aria-label="Primary">
+        <a href="#/">Dashboard</a>
+        <a href="#/billing">New bill</a>
+        <a href="#/products">Products</a>
+        <a href="#/bills">Bills</a>
+        <a href="#/customers">Customers / Udhaar</a>
+        <a href="#/buying" id="navBuying">Buy stock</a>
+        <a href="#/purchases" id="navPurchases">Purchase bills</a>
+        <a href="#/suppliers" id="navSuppliers">Suppliers</a>
+        <a href="#/expenses" id="navExpenses">Expenses</a>
+        <a href="#/stock-log" id="navStockLog">Stock log</a>
+        <a href="#/staff" id="navStaff">Staff</a>
+        <a href="#/support" id="navSupport">Support</a>
+      </nav>
+    </header>
+    <main id="view"></main>
+  </div>
+
+  <div id="modal" class="modal hidden"></div>
+  <div id="appLoader" class="app-loader hidden" role="status" aria-live="polite">
+    <div class="loader-box">
+      <div class="loader-emblem">
+        <span class="loader-ring" aria-hidden="true"></span>
+        <img src="/static/logo.svg" alt="" class="loader-logo">
+      </div>
+      <span id="loaderText" class="loader-text">Loading...</span>
+    </div>
+  </div>
+  <script src="/static/app.js?v=4"></script>
+</body>
+</html>

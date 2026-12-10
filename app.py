@@ -33,6 +33,12 @@ load_dotenv(os.path.join(BASE_DIR, ".env"))
 DB_URI = (os.environ.get("DATABASE_URL") or "").strip() or f"sqlite:///{os.path.join(BASE_DIR, 'shop.db')}"
 if DB_URI.startswith("postgres://"):
     DB_URI = "postgresql://" + DB_URI[len("postgres://"):]
+if DB_URI.startswith("postgresql://"):
+    try:
+        import psycopg  # noqa: F401
+        DB_URI = "postgresql+psycopg://" + DB_URI[len("postgresql://"):]
+    except ImportError:
+        DB_URI = "postgresql+psycopg2://" + DB_URI[len("postgresql://"):]
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 app.config.update(

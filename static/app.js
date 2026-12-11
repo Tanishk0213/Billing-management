@@ -606,12 +606,17 @@ async function products(v) {
 
   function renderBulkEditor(initialRows, title) {
     if (!isAdmin) return;
+    const BULK_COLS = ['name', 'sku', 'price', 'costPrice', 'stock', 'unit', 'gstPercent', 'lowStockLimit'];
     let bulkRows = initialRows.length ? initialRows : Array.from({ length: 5 }, () => blankBulkRow());
-    const drawBulk = () => {
-      $('#formBox').innerHTML = `<form class="card" id="bulkForm">
+    const focusCell = (rIdx, colKey) => {
+      const target = $(`#bulkBody input[data-i="${rIdx}"][data-f="${colKey}"]`);
+      if (target) { target.focus(); if (target.select) target.select(); }
+    };
+    const drawBulk = (focusTarget = null) => {
+      $('#formBox').innerHTML = `<form class="card" id="bulkForm" novalidate>
         <div class="row" style="margin-bottom:8px">
           <div><h3 style="margin:0">${esc(title)}</h3>
-          <span class="mute" style="font-size:12px">Missing optional columns auto-fill defaults (Cost: 0, Stock: 0, Unit: pcs, GST: 0, Alert: 5). Red boxes need fixing.</span></div>
+          <span class="mute" style="font-size:12px">Use <b>↑ ↓ ← →</b> or <b>Enter</b> to jump fast across cells (<b>Ctrl+Enter</b> to save). Missing optional columns auto-fill defaults.</span></div>
         </div>
         <div class="scroll"><table class="bulk-table"><thead><tr>
           <th>#</th><th>Name *</th><th>Code</th><th>Sell ₹ *</th><th>Cost ₹ *</th><th>Stock *</th><th>Unit *</th><th>GST % *</th><th>Low Alert *</th><th></th>
@@ -620,14 +625,14 @@ async function products(v) {
             const badName = !String(r.name || '').trim();
             const badPrice = r.price === '' || Number(r.price) < 0 || Number.isNaN(Number(r.price));
             return `<tr><td class="mute">${i + 1}</td>
-              <td><input data-i="${i}" data-f="name" class="${badName ? 'bad' : ''}" value="${esc(r.name)}" placeholder="Item name" required></td>
+              <td><input data-i="${i}" data-f="name" class="${badName ? 'bad' : ''}" value="${esc(r.name)}" placeholder="Item name"></td>
               <td><input data-i="${i}" data-f="sku" value="${esc(r.sku)}"></td>
-              <td><input data-i="${i}" data-f="price" type="number" min="0" step="any" class="${badPrice ? 'bad' : ''}" value="${esc(r.price)}" placeholder="0" required></td>
-              <td><input data-i="${i}" data-f="costPrice" type="number" min="0" step="any" value="${esc(r.costPrice)}" required></td>
-              <td><input data-i="${i}" data-f="stock" type="number" min="0" step="any" value="${esc(r.stock)}" required></td>
-              <td><input data-i="${i}" data-f="unit" value="${esc(r.unit)}" required></td>
-              <td><input data-i="${i}" data-f="gstPercent" type="number" min="0" max="100" step="any" value="${esc(r.gstPercent)}" required></td>
-              <td><input data-i="${i}" data-f="lowStockLimit" type="number" min="0" step="any" value="${esc(r.lowStockLimit)}" required></td>
+              <td><input data-i="${i}" data-f="price" type="number" min="0" step="any" class="${badPrice ? 'bad' : ''}" value="${esc(r.price)}" placeholder="0"></td>
+              <td><input data-i="${i}" data-f="costPrice" type="number" min="0" step="any" value="${esc(r.costPrice)}"></td>
+              <td><input data-i="${i}" data-f="stock" type="number" min="0" step="any" value="${esc(r.stock)}"></td>
+              <td><input data-i="${i}" data-f="unit" value="${esc(r.unit)}"></td>
+              <td><input data-i="${i}" data-f="gstPercent" type="number" min="0" max="100" step="any" value="${esc(r.gstPercent)}"></td>
+              <td><input data-i="${i}" data-f="lowStockLimit" type="number" min="0" step="any" value="${esc(r.lowStockLimit)}"></td>
               <td><button type="button" class="ghost" data-rm="${i}">✕</button></td></tr>`;
           }).join('')}
         </tbody></table></div>
@@ -642,8 +647,9 @@ async function products(v) {
 
       $('#bulkCancel').onclick = () => ($('#formBox').innerHTML = '');
       $('#add5Rows').onclick = () => {
+        const firstNew = bulkRows.length;
         for (let k = 0; k < 5; k += 1) bulkRows.push(blankBulkRow());
-        drawBulk();
+        drawBulk({ r: firstNew, f: 'name' });
       };
       $('#bulkBody').oninput = (e) => {
         const inp = e.target;
@@ -657,6 +663,57 @@ async function products(v) {
           inp.classList.toggle('bad', invalid);
         }
       };
+      $('#bulkBody').onkeydown = (e) => {
+        const inp = e.target;
+        if (!inp || inp.tagName !== 'INPUT') return;
+        const rIdx = Number(inp.dataset.i);
+        const colKey = inp.dataset.f;
+        const cIdx = BULK_COLS.indexOf(colKey);
+        if (Number.isNaN(rIdx) || cIdx < 0) return;
+
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          $('#bulkForm').requestSubmit();
+          return;
+        }
+        const isNum = inp.type === 'number';
+        const atStart = isNum || (inp.selectionStart === 0 && inp.selectionEnd === 0);
+        const atEnd = isNum || (inp.selectionStart === (inp.value || '').length);
+
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (cIdx < BULK_COLS.length - 1) {
+            focusCell(rIdx, BULK_COLS[cIdx + 1]);
+          } else if (rIdx < bulkRows.length - 1) {
+            focusCell(rIdx + 1, BULK_COLS[0]);
+          } else {
+            bulkRows.push(blankBulkRow());
+            drawBulk({ r: rIdx + 1, f: BULK_COLS[0] });
+          }
+          return;
+        }
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (rIdx < bulkRows.length - 1) focusCell(rIdx + 1, colKey);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (rIdx > 0) focusCell(rIdx - 1, colKey);
+          return;
+        }
+        if (e.key === 'ArrowRight' && atEnd) {
+          e.preventDefault();
+          if (cIdx < BULK_COLS.length - 1) focusCell(rIdx, BULK_COLS[cIdx + 1]);
+          else if (rIdx < bulkRows.length - 1) focusCell(rIdx + 1, BULK_COLS[0]);
+          return;
+        }
+        if (e.key === 'ArrowLeft' && atStart) {
+          e.preventDefault();
+          if (cIdx > 0) focusCell(rIdx, BULK_COLS[cIdx - 1]);
+          else if (rIdx > 0) focusCell(rIdx - 1, BULK_COLS[BULK_COLS.length - 1]);
+        }
+      };
       $('#bulkBody').onclick = (e) => {
         const b = e.target.closest('[data-rm]');
         if (!b || bulkRows.length <= 1) return;
@@ -668,13 +725,19 @@ async function products(v) {
         $('#bulkErr').textContent = '';
         const nonEmpty = bulkRows.filter((r) => String(r.name || '').trim() || String(r.price || '').trim());
         if (!nonEmpty.length) { $('#bulkErr').textContent = 'Enter at least one product'; return; }
+        for (let idx = 0; idx < nonEmpty.length; idx += 1) {
+          const r = nonEmpty[idx];
+          if (!String(r.name || '').trim()) { $('#bulkErr').textContent = `Row ${idx + 1}: Product name is required`; return; }
+          if (r.price === '' || Number(r.price) < 0 || Number.isNaN(Number(r.price))) { $('#bulkErr').textContent = `Row ${idx + 1}: Valid selling price is required`; return; }
+        }
         const res = await api('/products/bulk', { method: 'POST', body: { items: nonEmpty }, loader: `Importing ${nonEmpty.length} products...` });
         $('#formBox').innerHTML = '';
         await load();
         alert(`Added ${res.count} products!`);
       });
+      if (focusTarget) focusCell(focusTarget.r, focusTarget.f);
     };
-    drawBulk();
+    drawBulk({ r: 0, f: 'name' });
   }
 
   function form(p) {

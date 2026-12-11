@@ -303,6 +303,53 @@ class ShopBillingTestSuite(unittest.TestCase):
             self.assertEqual(shop_app.Shop.query.count(), 0)
             self.assertEqual(shop_app.User.query.count(), 0)
 
+    def test_08_input_validation_and_daily_session(self):
+        # Reject non-numeric or non-10-digit phone and invalid email on OTP/registration
+        bad_phone = self.client.post("/api/auth/send-otp", json={
+            "shopName": "Phone Shop", "shopAddress": "Main Rd", "shopPhone": "98abc12345",
+            "name": "Owner", "email": "owner@gmail.com", "password": "password123",
+        })
+        self.assertEqual(bad_phone.status_code, 400)
+
+        short_phone = self.client.post("/api/auth/send-otp", json={
+            "shopName": "Phone Shop", "shopAddress": "Main Rd", "shopPhone": "98765",
+            "name": "Owner", "email": "owner@gmail.com", "password": "password123",
+        })
+        self.assertEqual(short_phone.status_code, 400)
+
+        bad_email = self.client.post("/api/auth/send-otp", json={
+            "shopName": "Phone Shop", "shopAddress": "Main Rd", "shopPhone": "9876543210",
+            "name": "Owner", "email": "not-an-email", "password": "password123",
+        })
+        self.assertEqual(bad_email.status_code, 400)
+
+        self._register_shop(self.client, "Daily Shop", "Admin One", "daily@gmail.com")
+
+        # Reject invalid phone on customer, supplier, bill, shop update, and support
+        self.assertEqual(self.client.post("/api/customers", json={
+            "name": "Cust", "phone": "abc", "creditBalance": 0
+        }).status_code, 400)
+        self.assertEqual(self.client.post("/api/suppliers", json={
+            "name": "Sup", "phone": "123456", "dueBalance": 0
+        }).status_code, 400)
+        self.assertEqual(self.client.put("/api/shop", json={
+            "shopName": "Daily Shop", "shopAddress": "Main Rd", "shopPhone": "12345abcde"
+        }).status_code, 400)
+        self.assertEqual(self.client.post("/api/support", json={
+            "category": "Bug / Error", "subject": "Check", "message": "Phone validation test", "phone": "999"
+        }).status_code, 400)
+
+        # Same-day session remains logged in automatically
+        same_day = self.client.get("/api/init").get_json()
+        self.assertIsNotNone(same_day["user"])
+
+        # Previous-day session expires and requires fresh login for the new day
+        with self.client.session_transaction() as sess:
+            sess["login_date"] = "2000-01-01"
+        next_day = self.client.get("/api/init").get_json()
+        self.assertIsNone(next_day["user"])
+        self.assertEqual(self.client.get("/api/products").status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

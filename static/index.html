@@ -8,12 +8,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <link rel="stylesheet" href="/static/style.css?v=5">
   <style id="printPageStyle"></style>
 </head>
 <body>
   <div id="login" class="center hidden">
-    <form id="loginForm" class="login">
+    <form id="loginForm" class="login" autocomplete="off">
       <div class="login-banner">
         <img src="/static/logo.svg" alt="NexaBill logo" class="brand-logo">
         <div class="grow">
@@ -28,16 +28,16 @@
         </div>
         <p id="loginHint" class="mute"></p>
         <div id="shopBox" class="hidden">
-          <div style="margin-bottom:10px"><label>Shop name *</label><input name="shopName"></div>
-          <div style="margin-bottom:10px"><label>Shop address *</label><input name="shopAddress"></div>
-          <div><label>Shop phone number *</label><input name="shopPhone" type="tel"></div>
+          <div style="margin-bottom:10px"><label>Shop name *</label><input name="shopName" autocomplete="off"></div>
+          <div style="margin-bottom:10px"><label>Shop address *</label><input name="shopAddress" autocomplete="off"></div>
+          <div><label>Shop phone number *</label><input name="shopPhone" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" placeholder="10-digit mobile number" autocomplete="off"></div>
         </div>
-        <div id="nameBox" class="hidden"><label>Owner name *</label><input name="name" placeholder="Owner full name"></div>
-        <div><label>Email *</label><input name="email" type="email" autocomplete="email" required></div>
+        <div id="nameBox" class="hidden"><label>Owner name *</label><input name="name" placeholder="Owner full name" autocomplete="off"></div>
+        <div><label>Email *</label><input name="email" type="email" autocomplete="off" placeholder="you@gmail.com" required></div>
         <div>
           <label>Password *</label>
           <div class="pw-wrap">
-            <input id="loginPw" name="password" type="password" minlength="6" placeholder="Minimum 6 characters" autocomplete="current-password" required>
+            <input id="loginPw" name="password" type="password" minlength="6" placeholder="Minimum 6 characters" autocomplete="new-password" required>
             <button type="button" id="togglePw" class="pw-toggle" aria-label="Show password">Show</button>
           </div>
         </div>
@@ -45,7 +45,7 @@
           <div id="otpInfo" class="otp-info"></div>
           <label>Email verification code *</label>
           <div class="row" style="margin:0;gap:8px;flex-wrap:nowrap">
-            <input id="otpInput" name="otp" inputmode="numeric" maxlength="6">
+            <input id="otpInput" name="otp" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit code" autocomplete="one-time-code">
             <button type="button" id="resendOtp" class="ghost" style="white-space:nowrap">Resend</button>
           </div>
         </div>
@@ -103,6 +103,6 @@
       <span id="loaderText" class="loader-text">Loading...</span>
     </div>
   </div>
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

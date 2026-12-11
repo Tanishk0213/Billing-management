@@ -50,7 +50,7 @@ app.config.update(
     SEND_FILE_MAX_AGE_DEFAULT=3600,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
-    PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=24),
 )
 db = SQLAlchemy(app)
 
@@ -69,6 +69,35 @@ def _sqlite_pragma(dbapi_conn, _record):
 # ---------- helpers ----------
 def now_ist():
     return datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=5, minutes=30)
+
+def _today_ist_str():
+    return now_ist().strftime("%Y-%m-%d")
+
+_EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
+_PHONE_RE = re.compile(r"^\d{10}$")
+_OTP_RE = re.compile(r"^\d{6}$")
+
+def clean_email(raw):
+    val = (raw or "").strip().lower()
+    if not val or not _EMAIL_RE.fullmatch(val) or ".." in val.split("@", 1)[0]:
+        raise ApiError("Enter a valid email address (e.g. name@gmail.com)")
+    return val
+
+def clean_phone(raw, required=True, label="Phone number"):
+    val = (raw or "").strip()
+    if not val:
+        if required:
+            raise ApiError(f"{label} is required (10 digits)")
+        return ""
+    if not _PHONE_RE.fullmatch(val):
+        raise ApiError(f"{label} must be exactly 10 digits (numbers only)")
+    return val
+
+def clean_name(raw, label="Name", min_len=2, max_len=120):
+    val = " ".join((raw or "").split())
+    if len(val) < min_len or not re.search(r"[A-Za-z0-9]", val):
+        raise ApiError(f"Enter a valid {label.lower()}")
+    return val[:max_len]
 
 def num(v, default=None):
     try:
@@ -124,9 +153,9 @@ def _compress_response(resp):
 
 
 def _session_user_and_shop():
-    """Verify current session still exists in Shop & user tables in a single DB round-trip."""
+    """Verify current session still exists in Shop & user tables and belongs to today's IST date."""
     uid, sid = session.get("uid"), session.get("shop_id")
-    if not uid or not sid:
+    if not uid or not sid or session.get("login_date") != _today_ist_str():
         return None, None
     try:
         M = shop_models(sid)
@@ -969,7 +998,7 @@ def health():
 def start_session(su, shop_id):
     session.clear()
     session.permanent = True
-    session.update(uid=su.id, shop_id=shop_id, name=su.name, role=su.role)
+    session.update(uid=su.id, shop_id=shop_id, name=su.name, role=su.role, login_date=_today_ist_str())
 
 APP_NAME = "NexaBill"
 SUPPORT_EMAIL = (os.environ.get("SUPPORT_EMAIL") or "billingmail11@gmail.com").strip()
@@ -994,10 +1023,14 @@ def init():
     )
 
 def _create_shop_and_owner(shop_name, shop_address, shop_phone, name, email, pw, require_contact=True):
-    if not shop_name or not name or not email or len(pw) < 6:
-        raise ApiError("Shop name, owner name, email and password (min 6 characters) are required")
-    if require_contact and (not shop_address or not shop_phone):
-        raise ApiError("Shop address and phone number are required")
+    shop_name = clean_name(shop_name, "Shop name")
+    name = clean_name(name, "Owner name")
+    email = clean_email(email)
+    shop_phone = clean_phone(shop_phone, required=require_contact, label="Shop phone number")
+    if len(pw) < 6:
+        raise ApiError("Password must be at least 6 characters")
+    if require_contact and not shop_address:
+        raise ApiError("Shop address is required")
     if _email_exists(email):
         raise ApiError("Email already used")
     shop = Shop(
@@ -1141,15 +1174,16 @@ def _deliver_welcome_email(email, shop_name, owner_name):
 @app.post("/api/auth/send-otp")
 def send_otp():
     d = request.get_json(silent=True) or {}
-    shop_name = (d.get("shopName") or "").strip()
+    shop_name = clean_name(d.get("shopName"), "Shop name")
     shop_address = (d.get("shopAddress") or "").strip()
-    shop_phone = (d.get("shopPhone") or "").strip()
-    name = (d.get("name") or "").strip()
-    email = (d.get("email") or "").strip().lower()
+    if not shop_address:
+        raise ApiError("Shop address is required")
+    shop_phone = clean_phone(d.get("shopPhone"), required=True, label="Shop phone number")
+    name = clean_name(d.get("name"), "Owner name")
+    email = clean_email(d.get("email"))
     pw = d.get("password") or ""
-
-    if not shop_name or not shop_address or not shop_phone or not name or not email or len(pw) < 6:
-        raise ApiError("Shop name, address, phone, owner name, email and password (min 6 characters) are required")
+    if len(pw) < 6:
+        raise ApiError("Password must be at least 6 characters")
     if _email_exists(email):
         raise ApiError("Email already used")
 
@@ -1180,11 +1214,11 @@ def register_shop():
     shop_address = (d.get("shopAddress") or "").strip()
     shop_phone = (d.get("shopPhone") or "").strip()
     name = (d.get("name") or "").strip()
-    email = (d.get("email") or "").strip().lower()
+    email = clean_email(d.get("email"))
     pw = d.get("password") or ""
     otp = (d.get("otp") or "").strip()
-    if not otp:
-        raise ApiError("Email verification code is required")
+    if not _OTP_RE.fullmatch(otp):
+        raise ApiError("Verification code must be 6 digits")
 
     vc = VerificationCode.query.filter_by(channel="email", target=email).order_by(VerificationCode.id.desc()).first()
     if not vc or vc.expires_at < now_ist():
@@ -1207,11 +1241,11 @@ def register_shop():
 @admin_required
 def shop_update():
     d = request.get_json(silent=True) or {}
-    name = (d.get("shopName") or "").strip()
+    name = clean_name(d.get("shopName"), "Shop name")
     address = (d.get("shopAddress") or "").strip()
-    phone = (d.get("shopPhone") or "").strip()
-    if not name or not address or not phone:
-        raise ApiError("Shop name, address, and phone number are required")
+    if not address:
+        raise ApiError("Shop address is required")
+    phone = clean_phone(d.get("shopPhone"), required=True, label="Shop phone number")
     shop = db.session.get(Shop, current_shop_id())
     shop.name, shop.address, shop.phone = name, address, phone
     User.query.filter_by(shop_id=shop.id).update({"shop_name": name})
@@ -1221,8 +1255,10 @@ def shop_update():
 @app.post("/api/auth/login")
 def login():
     d = request.get_json(silent=True) or {}
-    email = (d.get("email") or "").strip().lower()
+    email = clean_email(d.get("email"))
     pw = d.get("password") or ""
+    if not pw:
+        raise ApiError("Password is required")
     su = None
     shop = None
     admin_row = db.session.query(User, Shop).join(Shop, Shop.id == User.shop_id).filter(User.email == email).first()
@@ -1270,9 +1306,11 @@ def users_list():
 @admin_required
 def users_add():
     d = request.get_json(silent=True) or {}
-    name, email, pw = (d.get("name") or "").strip(), (d.get("email") or "").strip().lower(), d.get("password") or ""
-    if not name or not email or len(pw) < 6:
-        raise ApiError("Name, email and password (min 6 characters) are required")
+    name = clean_name(d.get("name"), "Name")
+    email = clean_email(d.get("email"))
+    pw = d.get("password") or ""
+    if len(pw) < 6:
+        raise ApiError("Password must be at least 6 characters")
     if _email_exists(email):
         raise ApiError("Email already used")
     sid = current_shop_id()
@@ -1370,16 +1408,14 @@ def support_photo(tid):
 def support_create():
     d = request.get_json(silent=True) or {}
     su, shop = _session_user_and_shop()
-    name = (d.get("name") or (su.name if su else "")).strip()
-    email = (d.get("email") or (su.email if su else "")).strip().lower()
-    phone = (d.get("phone") or (shop.phone if shop else "")).strip()
+    name = clean_name(d.get("name") or (su.name if su else ""), "Name")
+    email = clean_email(d.get("email") or (su.email if su else ""))
+    phone = clean_phone(d.get("phone") if "phone" in d else (shop.phone if shop else ""), required=False, label="Phone number")
     category = (d.get("category") or "Bug / Error").strip()[:60]
     subject = (d.get("subject") or "").strip()[:150]
     message = (d.get("message") or "").strip()
     page = (d.get("page") or "").strip()[:100]
 
-    if not name or not email or "@" not in email or "." not in email.split("@", 1)[-1]:
-        raise ApiError("Valid name and email are required")
     if not category or not subject or len(message) < 5:
         raise ApiError("Category, subject, and issue details (min 5 characters) are required")
 
@@ -1620,10 +1656,8 @@ def bills_create():
     sid = current_shop_id()
     M = shop_models(sid)
     d = request.get_json(silent=True) or {}
-    cname = (d.get("customerName") or "").strip()
-    cphone = (d.get("customerPhone") or "").strip()
-    if not cname or not cphone:
-        raise ApiError("Customer name and phone are required")
+    cname = clean_name(d.get("customerName"), "Customer name")
+    cphone = clean_phone(d.get("customerPhone"), required=True, label="Customer phone")
     disc_val = num(d.get("discount"))
     if disc_val is None or disc_val < 0:
         raise ApiError("Discount is required (enter 0 if none)")
@@ -1773,11 +1807,11 @@ def purchases_create():
     sid = current_shop_id()
     M = shop_models(sid)
     d = request.get_json(silent=True) or {}
-    sname = (d.get("supplierName") or "").strip()
-    sphone = (d.get("supplierPhone") or "").strip()
+    sname = clean_name(d.get("supplierName"), "Supplier name")
+    sphone = clean_phone(d.get("supplierPhone"), required=True, label="Supplier phone")
     sbill = (d.get("supplierBillNo") or "").strip()
-    if not sname or not sphone or not sbill:
-        raise ApiError("Supplier name, phone, and supplier bill number are required")
+    if not sbill:
+        raise ApiError("Supplier bill number is required")
     disc_val = num(d.get("discount"))
     if disc_val is None or disc_val < 0:
         raise ApiError("Discount is required (enter 0 if none)")
@@ -1920,11 +1954,11 @@ def customers_list():
 def customers_add():
     M = shop_models(current_shop_id())
     d = request.get_json(silent=True) or {}
-    name = (d.get("name") or "").strip()
-    phone = (d.get("phone") or "").strip()
+    name = clean_name(d.get("name"), "Customer name")
+    phone = clean_phone(d.get("phone"), required=True, label="Customer phone")
     bal = num(d.get("creditBalance"))
-    if not name or not phone or bal is None or bal < 0:
-        raise ApiError("Name, phone, and opening balance (0 or more) are required")
+    if bal is None or bal < 0:
+        raise ApiError("Opening balance (0 or more) is required")
     if M.Customer.query.filter_by(phone=phone).first():
         raise ApiError("Customer with this phone already exists")
     c = M.Customer(name=name, phone=phone, credit_balance=q2(bal))
@@ -1983,11 +2017,11 @@ def suppliers_list():
 def suppliers_add():
     M = shop_models(current_shop_id())
     d = request.get_json(silent=True) or {}
-    name = (d.get("name") or "").strip()
-    phone = (d.get("phone") or "").strip()
+    name = clean_name(d.get("name"), "Supplier name")
+    phone = clean_phone(d.get("phone"), required=True, label="Supplier phone")
     bal = num(d.get("dueBalance"))
-    if not name or not phone or bal is None or bal < 0:
-        raise ApiError("Name, phone, and opening due (0 or more) are required")
+    if bal is None or bal < 0:
+        raise ApiError("Opening due (0 or more) are required")
     if M.Supplier.query.filter_by(phone=phone).first():
         raise ApiError("Supplier with this phone already exists")
     sup = M.Supplier(name=name, phone=phone, due_balance=q2(bal))

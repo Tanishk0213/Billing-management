@@ -4,6 +4,18 @@ const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFra
 const show = (sel, on) => $(sel).classList.toggle('hidden', !on);
 const safe = (fn) => async (...a) => { try { await fn(...a); } catch (e) { alert(e.message); } };
 const spin = (dark = false) => `<span class="spin${dark ? ' dark' : ''}" aria-hidden="true"></span>`;
+const isValidEmail = (s) => /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(String(s || '').trim()) && !String(s || '').includes('..');
+const isValidPhone = (s) => /^\d{10}$/.test(String(s || '').trim());
+
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el || el.tagName !== 'INPUT') return;
+  if (el.type === 'tel' || el.getAttribute('inputmode') === 'numeric') {
+    const maxLen = el.maxLength > 0 ? el.maxLength : 10;
+    const cleaned = el.value.replace(/\D/g, '').slice(0, maxLen);
+    if (el.value !== cleaned) el.value = cleaned;
+  }
+});
 
 let user = null, cfg = {}, needsSetup = false, loginMode = 'login', otpSent = false, resendTimer = null;
 let billTabs = [], activeBillId = 0, nextBillTabSeq = 1;
@@ -97,11 +109,18 @@ async function swrFetch(path, routeHash, onData) {
 }
 
 /* ---------- login / app shell ---------- */
+const todayIstStr = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 function setAuthHint(on) {
-  try { on ? localStorage.setItem('nb_auth', '1') : localStorage.removeItem('nb_auth'); } catch {}
+  try {
+    if (on) { localStorage.setItem('nb_auth', '1'); localStorage.setItem('nb_auth_date', todayIstStr()); }
+    else { localStorage.removeItem('nb_auth'); localStorage.removeItem('nb_auth_date'); }
+  } catch {}
 }
 async function init() {
-  const hadAuth = (() => { try { return localStorage.getItem('nb_auth') === '1'; } catch { return false; } })();
+  const hadAuth = (() => {
+    try { return localStorage.getItem('nb_auth') === '1' && localStorage.getItem('nb_auth_date') === todayIstStr(); }
+    catch { return false; }
+  })();
   if (!hadAuth) {
     cfg = { appName: 'NexaBill' };
     showLogin();
@@ -172,12 +191,31 @@ function setLoginMode(mode) {
   $('#loginBtn').textContent = isReg ? 'Send email code' : 'Login';
   $('#loginErr').textContent = '';
 }
+function clearLoginCreds(onlyUnfocused = false) {
+  const form = $('#loginForm');
+  if (!form) return;
+  const emailEl = form.querySelector('input[name="email"]');
+  const pwEl = $('#loginPw');
+  if (!onlyUnfocused || document.activeElement !== emailEl) {
+    if (emailEl) emailEl.value = '';
+  }
+  if (!onlyUnfocused || document.activeElement !== pwEl) {
+    if (pwEl) pwEl.value = '';
+  }
+}
 function showLogin() {
   show('#app', false); show('#login', true);
+  const form = $('#loginForm');
+  if (form) form.reset();
+  clearLoginCreds(false);
   $('#loginPw').type = 'password';
   $('#togglePw').textContent = 'Show';
   setLoginMode(needsSetup ? 'register' : 'login');
+  setTimeout(() => clearLoginCreds(true), 80);
 }
+window.addEventListener('pageshow', () => {
+  if (!user && !$('#login')?.classList.contains('hidden')) clearLoginCreds(true);
+});
 $('#tabLogin').onclick = () => setLoginMode('login');
 $('#tabReg').onclick = () => setLoginMode('register');
 const emailInput = $('#loginForm input[name="email"]');
@@ -202,6 +240,8 @@ async function sendOtpRequest(fromResend = false) {
   }
   try {
     const body = Object.fromEntries(new FormData($('#loginForm')));
+    if (!isValidEmail(body.email)) throw new Error('Enter a valid email address (e.g. name@gmail.com)');
+    if (!isValidPhone(body.shopPhone)) throw new Error('Shop phone number must be exactly 10 digits');
     const d = await api('/auth/send-otp', { method: 'POST', body });
     otpSent = true;
     show('#otpBox', true);
@@ -231,12 +271,18 @@ $('#loginForm').onsubmit = async (e) => {
       await sendOtpRequest(false);
       return;
     }
+    const body = Object.fromEntries(new FormData(e.target));
+    if (!isValidEmail(body.email)) throw new Error('Enter a valid email address (e.g. name@gmail.com)');
+    if (loginMode === 'register') {
+      if (!isValidPhone(body.shopPhone)) throw new Error('Shop phone number must be exactly 10 digits');
+      if (!/^\d{6}$/.test(String(body.otp || '').trim())) throw new Error('Verification code must be 6 digits');
+    }
     btn.disabled = true;
     btn.innerHTML = loginMode === 'register'
       ? `${spin()} Verifying & creating shop...`
       : `${spin()} Signing in...`;
     const endpoint = loginMode === 'register' ? '/auth/register-shop' : '/auth/login';
-    const d = await api(endpoint, { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+    const d = await api(endpoint, { method: 'POST', body });
     user = d.user; needsSetup = false; otpSent = false; stopResendTimer();
     if (d.shop) cfg.shop = d.shop;
     if (d.address !== undefined) cfg.address = d.address;
@@ -759,7 +805,7 @@ async function billing(v) {
       <form id="billForm" class="card"><table><thead><tr><th>Item</th><th class="r">Qty *</th><th class="r">Amount</th><th></th></tr></thead><tbody id="cart"></tbody></table>
         <div class="form-grid" style="margin-top:12px">
           <div><label>Customer name *</label><input id="cn" required placeholder="Required"></div>
-          <div><label>Phone *</label><input id="cp" required placeholder="Required"></div>
+          <div><label>Phone *</label><input id="cp" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required placeholder="10-digit mobile"></div>
           <div><label>Discount (₹) *</label><input id="disc" type="number" min="0" step="any" value="0" required></div>
           <div><label>Payment *</label><select id="mode" required><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="credit">Credit (Udhaar)</option></select></div></div>
         <div class="line"><span>Subtotal</span><span id="st"></span></div><div class="line"><span>GST</span><span id="gt"></span></div>
@@ -874,6 +920,7 @@ async function billing(v) {
     saveBtn.disabled = true;
     saveBtn.innerHTML = `${spin()} Saving bill...`;
     try {
+      if (!isValidPhone($('#cp').value)) { $('#err').textContent = 'Customer phone must be 10 digits'; saveBtn.textContent = 'Save and print bill'; saveBtn.disabled = false; return; }
       const b = await api('/bills', { method: 'POST', body: {
         items: a.rows.map((x) => ({ productId: x.id, qty: x.qty })), discount: Number($('#disc').value), paymentMode: $('#mode').value,
         customerName: $('#cn').value, customerPhone: $('#cp').value } });
@@ -1016,7 +1063,7 @@ async function buying(v) {
         <div class="scroll"><table><thead><tr><th>Item</th><th class="r">Qty *</th><th class="r">Buy rate (₹) *</th><th class="r">GST % *</th><th class="r">Amount</th><th></th></tr></thead><tbody id="cart"></tbody></table></div>
         <div class="form-grid" style="margin-top:12px">
           <div><label>Supplier name *</label><input id="sn" required placeholder="Required"></div>
-          <div><label>Supplier phone *</label><input id="sp" required placeholder="Required"></div>
+          <div><label>Supplier phone *</label><input id="sp" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required placeholder="10-digit mobile"></div>
           <div><label>Supplier bill no *</label><input id="sb" required placeholder="Required"></div>
           <div><label>Discount (₹) *</label><input id="disc" type="number" min="0" step="any" value="0" required></div>
           <div><label>Payment *</label><select id="mode" required><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="credit">Credit (Due)</option></select></div>
@@ -1118,6 +1165,7 @@ async function buying(v) {
     saveBtn.disabled = true;
     saveBtn.innerHTML = `${spin()} Saving purchase...`;
     try {
+      if (!isValidPhone($('#sp').value)) { $('#err').textContent = 'Supplier phone must be 10 digits'; saveBtn.textContent = 'Save and print purchase bill'; saveBtn.disabled = false; return; }
       const p = await api('/purchases', { method: 'POST', body: {
         items: a.rows.map((x) => ({ productId: x.id, qty: x.qty, costPrice: x.buyCost, gstPercent: x.gstPercent })),
         discount: Number($('#disc').value), paymentMode: $('#mode').value,
@@ -1201,7 +1249,7 @@ async function customers(v) {
   v.innerHTML = `<h1>Customers / Udhaar</h1>
     <form class="card" id="cf"><div class="form-grid">
       <div><label>Customer name *</label><input name="name" required></div>
-      <div><label>Phone *</label><input name="phone" required></div>
+      <div><label>Phone *</label><input name="phone" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" placeholder="10-digit mobile" required></div>
       <div><label>Opening Udhaar (₹) *</label><input name="creditBalance" type="number" min="0" step="any" value="0" required></div>
     </div><button style="margin-top:12px">Add customer</button></form>
     <div id="payPanel"></div>
@@ -1219,7 +1267,9 @@ async function customers(v) {
   };
   $('#cf').onsubmit = safe(async (e) => {
     e.preventDefault();
-    await api('/customers', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+    const body = Object.fromEntries(new FormData(e.target));
+    if (!isValidPhone(body.phone)) throw new Error('Customer phone must be 10 digits');
+    await api('/customers', { method: 'POST', body });
     e.target.reset(); e.target.creditBalance.value = '0'; await load();
   });
   let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(safe(load), 250); };
@@ -1260,7 +1310,7 @@ async function suppliers(v) {
   v.innerHTML = `<h1>Suppliers</h1>
     <form class="card" id="suf"><div class="form-grid">
       <div><label>Supplier name *</label><input name="name" required></div>
-      <div><label>Phone *</label><input name="phone" required></div>
+      <div><label>Phone *</label><input name="phone" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" placeholder="10-digit mobile" required></div>
       <div><label>Opening due (₹) *</label><input name="dueBalance" type="number" min="0" step="any" value="0" required></div>
     </div><button style="margin-top:12px">Add supplier</button></form>
     <div id="payPanel"></div>
@@ -1278,7 +1328,9 @@ async function suppliers(v) {
   };
   $('#suf').onsubmit = safe(async (e) => {
     e.preventDefault();
-    await api('/suppliers', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+    const body = Object.fromEntries(new FormData(e.target));
+    if (!isValidPhone(body.phone)) throw new Error('Supplier phone must be 10 digits');
+    await api('/suppliers', { method: 'POST', body });
     e.target.reset(); e.target.dueBalance.value = '0'; await load();
   });
   let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(safe(load), 250); };
@@ -1393,7 +1445,7 @@ async function staff(v) {
     <form class="card" id="shopf"><h3>Shop details</h3><div class="form-grid">
       <div><label>Shop name *</label><input name="shopName" value="${esc(cfg.shop)}" required></div>
       <div><label>Shop address *</label><input name="shopAddress" value="${esc(cfg.address)}" required></div>
-      <div><label>Shop phone *</label><input name="shopPhone" type="tel" value="${esc(cfg.phone || '')}" required></div></div>
+      <div><label>Shop phone *</label><input name="shopPhone" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" value="${esc(cfg.phone || '')}" required></div></div>
       <button style="margin-top:12px">Update shop details</button></form>
     <div class="card"><h3>Export Shop Details &amp; All Data (Admin only)</h3>
       <p class="mute" style="margin:-4px 0 12px">Download complete shop info, staff, products, sell &amp; buy bills, Udhaar, suppliers, expenses, returns, and stock logs.</p>
@@ -1419,15 +1471,17 @@ async function staff(v) {
         <button type="button" class="ghost" id="expOne">Download Table CSV</button>
       </div>
     </div>
-    <form class="card" id="sf"><h3>Add staff</h3><div class="form-grid">
-    <div><label>Name *</label><input name="name" required></div><div><label>Email *</label><input name="email" type="email" required></div>
-    <div><label>Password *</label><input name="password" type="password" minlength="6" required></div>
+    <form class="card" id="sf" autocomplete="off"><h3>Add staff</h3><div class="form-grid">
+    <div><label>Name *</label><input name="name" autocomplete="off" required></div><div><label>Email *</label><input name="email" type="email" autocomplete="off" required></div>
+    <div><label>Password *</label><input name="password" type="password" minlength="6" autocomplete="new-password" required></div>
     <div><label>Role *</label><select name="role" required><option value="staff">Staff (billing)</option><option value="admin">Admin</option></select></div></div>
     <button style="margin-top:12px">Add staff</button></form>
     <div class="card scroll"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>`;
   $('#shopf').onsubmit = safe(async (e) => {
     e.preventDefault();
-    const res = await api('/shop', { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) });
+    const body = Object.fromEntries(new FormData(e.target));
+    if (!isValidPhone(body.shopPhone)) throw new Error('Shop phone must be 10 digits');
+    const res = await api('/shop', { method: 'PUT', body });
     cfg.shop = res.shop; cfg.address = res.address; cfg.phone = res.phone;
     $('#shopName').textContent = cfg.shop; document.title = cfg.shop;
     alert('Shop details updated');
@@ -1443,7 +1497,12 @@ async function staff(v) {
         <td class="r"><button class="danger" data-id="${u.id}">Remove</button></td></tr>`).join('');
     });
   };
-  $('#sf').onsubmit = safe(async (e) => { e.preventDefault(); await api('/users', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); e.target.reset(); await load(); });
+  $('#sf').onsubmit = safe(async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.target));
+    if (!isValidEmail(body.email)) throw new Error('Enter a valid email address');
+    await api('/users', { method: 'POST', body }); e.target.reset(); await load();
+  });
   $('#rows').onclick = safe(async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const u = list.find((x) => x.id == b.dataset.id);
@@ -1460,8 +1519,8 @@ function buildSupportFormHtml(showClose = false) {
   return `<form class="sup-form" style="display:grid;gap:10px">
     <div class="form-grid">
       <div><label>Your name *</label><input name="name" value="${esc(name)}" placeholder="Full name" required></div>
-      <div><label>Your email *</label><input name="email" type="email" value="${esc(email)}" placeholder="you@example.com" required></div>
-      <div><label>Phone (optional)</label><input name="phone" type="tel" value="${esc(phone)}" placeholder="Mobile number"></div>
+      <div><label>Your email *</label><input name="email" type="email" value="${esc(email)}" placeholder="you@gmail.com" required></div>
+      <div><label>Phone (optional)</label><input name="phone" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" value="${esc(phone)}" placeholder="10-digit mobile"></div>
       <div><label>Issue category *</label>
         <select name="category" required>
           <option value="Bug / Error">Bug / Error</option>
@@ -1573,6 +1632,8 @@ function wireSupportForm(root, { pageLabel, onSubmitted } = {}) {
     const reporterEmail = form.email.value.trim();
     try {
       const body = Object.fromEntries(new FormData(form));
+      if (!isValidEmail(body.email)) throw new Error('Enter a valid email address');
+      if (body.phone && !isValidPhone(body.phone)) throw new Error('Phone number must be 10 digits');
       body.page = pageLabel || (user ? (location.hash.slice(1) || '/') : 'Login / Register');
       if (attachedPhoto) {
         body.photoName = attachedPhoto.name;

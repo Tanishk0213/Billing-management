@@ -111,7 +111,7 @@ async function api(path, { method = 'GET', body, loader } = {}) {
 function bgRefresh(path, routeHash, onFresh) {
   api(path).then((fresh) => {
     if ((location.hash || '#/') === routeHash) onFresh(fresh);
-  }).catch(() => {});
+  }).catch(() => { });
 }
 
 async function swrFetch(path, routeHash, onData) {
@@ -131,7 +131,7 @@ function setAuthHint(on) {
   try {
     if (on) { localStorage.setItem('nb_auth', '1'); localStorage.setItem('nb_auth_date', todayIstStr()); }
     else { localStorage.removeItem('nb_auth'); localStorage.removeItem('nb_auth_date'); }
-  } catch {}
+  } catch { }
 }
 async function init() {
   const hadAuth = (() => {
@@ -349,7 +349,7 @@ function startApp() {
   if (!location.hash) location.hash = '#/';
   route();
   // Warm products list in the background so switching to New bill / Products is instant
-  api('/products').catch(() => {});
+  api('/products').catch(() => { });
 }
 const routes = {
   '/': dashboard, '/billing': billing, '/products': products, '/bills': bills,
@@ -383,40 +383,40 @@ window.onhashchange = route;
 async function dashboard(v, forceRefresh = false) {
   const isAdmin = user.role === 'admin';
   const renderDash = (d) => {
-  const max = Math.max(...d.days.map((x) => x.total), 1);
-  const weekTotal = d.days.reduce((s, x) => s + x.total, 0);
-  const yest = d.yesterday.total;
-  let trend = `<span class="mute">Yesterday: ${money(yest)}</span>`;
-  if (yest > 0) {
-    const pct = Math.round(((d.today.total - yest) / yest) * 100);
-    trend = `<span class="badge ${pct >= 0 ? 'up' : 'down'}">${pct >= 0 ? '+' : ''}${pct}% vs yesterday</span>`;
-  }
-  const stat = (l, val, sub = '', warn = false) =>
-    `<div class="card stat ${warn ? 'warn' : ''}"><span class="mute">${l}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+    const max = Math.max(...d.days.map((x) => x.total), 1);
+    const weekTotal = d.days.reduce((s, x) => s + x.total, 0);
+    const yest = d.yesterday.total;
+    let trend = `<span class="mute">Yesterday: ${money(yest)}</span>`;
+    if (yest > 0) {
+      const pct = Math.round(((d.today.total - yest) / yest) * 100);
+      trend = `<span class="badge ${pct >= 0 ? 'up' : 'down'}">${pct >= 0 ? '+' : ''}${pct}% vs yesterday</span>`;
+    }
+    const stat = (l, val, sub = '', warn = false) =>
+      `<div class="card stat ${warn ? 'warn' : ''}"><span class="mute">${l}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
 
-  let payMode = 'today';
-  const drawPayments = () => {
-    const rows = payMode === 'today' ? d.paymentsToday : d.paymentsMonth;
-    const sum = rows.reduce((s, x) => s + x.total, 0);
-    const label = { cash: 'Cash', upi: 'UPI', card: 'Card', credit: 'Credit (Udhaar)' };
-    $('#payBody').innerHTML = sum > 0 ? rows.map((r) => {
-      const pct = Math.round((r.total / sum) * 100);
-      return `<div class="pay-row"><div class="line" style="padding:0"><span>${label[r.mode] || esc(r.mode)} <span class="mute">(${r.count})</span></span><b>${money(r.total)} · ${pct}%</b></div>
+    let payMode = 'today';
+    const drawPayments = () => {
+      const rows = payMode === 'today' ? d.paymentsToday : d.paymentsMonth;
+      const sum = rows.reduce((s, x) => s + x.total, 0);
+      const label = { cash: 'Cash', upi: 'UPI', card: 'Card', credit: 'Credit (Udhaar)' };
+      $('#payBody').innerHTML = sum > 0 ? rows.map((r) => {
+        const pct = Math.round((r.total / sum) * 100);
+        return `<div class="pay-row"><div class="line" style="padding:0"><span>${label[r.mode] || esc(r.mode)} <span class="mute">(${r.count})</span></span><b>${money(r.total)} · ${pct}%</b></div>
         <div class="meter"><div class="meter-fill" style="width:${pct}%"></div></div></div>`;
-    }).join('') : `<p class="mute">No bills ${payMode === 'today' ? 'today' : 'this month'} yet.</p>`;
-  };
+      }).join('') : `<p class="mute">No bills ${payMode === 'today' ? 'today' : 'this month'} yet.</p>`;
+    };
 
-  let prodMode = 'today';
-  const drawProductSales = () => {
-    const ps = (prodMode === 'today' ? d.productSalesToday : d.productSalesMonth) || { high: [], low: [] };
-    const periodLabel = prodMode === 'today' ? 'today' : 'this month';
-    const renderRows = (rows, emptyMsg, isHigh) => rows.length ? rows.map((p, i) => `
+    let prodMode = 'today';
+    const drawProductSales = () => {
+      const ps = (prodMode === 'today' ? d.productSalesToday : d.productSalesMonth) || { high: [], low: [] };
+      const periodLabel = prodMode === 'today' ? 'today' : 'this month';
+      const renderRows = (rows, emptyMsg, isHigh) => rows.length ? rows.map((p, i) => `
       <div class="line" style="padding:5px 0">
         <span><span class="mute">#${i + 1}</span> ${esc(p.name)}</span>
         <span><b class="${p.qty <= 0 ? 'warn-text' : (isHigh ? 'up-text' : '')}">${p.qty} ${esc(p.unit || 'sold')}</b> <span class="mute">(${money(p.revenue)})</span></span>
       </div>`).join('') : `<p class="mute" style="margin:4px 0 0">${emptyMsg}</p>`;
 
-    $('#prodSalesBody').innerHTML = `
+      $('#prodSalesBody').innerHTML = `
       <div style="margin-bottom:12px">
         <div class="line" style="padding:0 0 4px"><span class="badge up">High Selling (${periodLabel})</span><small class="mute">Most sold</small></div>
         ${renderRows((ps.high || []).slice(0, 3), `No sales ${periodLabel} yet.`, true)}
@@ -425,9 +425,9 @@ async function dashboard(v, forceRefresh = false) {
         <div class="line" style="padding:0 0 4px"><span class="badge warn">Low Selling (${periodLabel})</span><small class="mute">Least / unsold</small></div>
         ${renderRows((ps.low || []).slice(0, 3), 'No products added yet.', false)}
       </div>`;
-  };
+    };
 
-  v.innerHTML = `<div class="row"><h1>Dashboard</h1>
+    v.innerHTML = `<div class="row"><h1>Dashboard</h1>
       <div class="dash-actions">
         <button id="goBill">+ New bill</button>
         ${isAdmin ? '<button class="ghost" id="goBuy">+ Buy stock</button>' : ''}
@@ -451,12 +451,12 @@ async function dashboard(v, forceRefresh = false) {
       <section class="card">
         <div class="card-head"><h3>Sales, last 7 days</h3><small class="mute">Total: <b>${money(weekTotal)}</b> · Avg/day: <b>${money(weekTotal / 7)}</b></small></div>
         <div class="bars">${d.days.map((x, idx) => {
-          const isToday = idx === d.days.length - 1;
-          return `<div class="bar-col" title="${x.date}: ${money(x.total)} (${x.count} bills)">
+      const isToday = idx === d.days.length - 1;
+      return `<div class="bar-col" title="${x.date}: ${money(x.total)} (${x.count} bills)">
             <span class="bar-val">${x.total ? '₹' + Math.round(x.total).toLocaleString('en-IN') : ''}</span>
             <div class="bar-track"><div class="bar ${isToday ? 'today' : ''}" style="height:${x.total ? Math.max(4, (x.total / max) * 100) : 0}%"></div></div>
             <small>${isToday ? '<b>Today</b>' : `${x.date.slice(8)}/${x.date.slice(5, 7)}`}</small></div>`;
-        }).join('')}</div></section>
+    }).join('')}</div></section>
       <section class="card">
         <div class="card-head"><h3>Payment modes</h3>
           <div class="seg"><button type="button" data-pm="today" class="active">Today</button><button type="button" data-pm="month">Month</button></div></div>
@@ -472,66 +472,66 @@ async function dashboard(v, forceRefresh = false) {
         <div id="lowList">${d.lowStock.length ? d.lowStock.map((p) => `<div class="line" style="align-items:center">
           <span>${esc(p.name)} <small class="mute">(min ${p.lowStockLimit} ${esc(p.unit)})</small></span>
           <span class="actions"><b class="${p.stock <= 0 ? 'err' : 'warn-text'}">${p.stock} ${esc(p.unit)} left</b>${isAdmin ? `<button class="ghost" data-restock="${p.id}">+ Restock</button>` : ''}</span></div>`).join('')
-          : '<p class="mute">All items have enough stock.</p>'}</div></section>
+        : '<p class="mute">All items have enough stock.</p>'}</div></section>
     </div>
     <section class="card">
       <div class="card-head"><h3>Recent bills ${isAdmin ? '(Sell & Buy)' : '(Sell)'}</h3><div><a href="#/bills" class="mute" style="font-size:12px">Sell bills</a>${isAdmin ? ' · <a href="#/purchases" class="mute" style="font-size:12px">Buy bills</a>' : ''}</div></div>
       <div id="recentBox"></div></section>`;
 
-  const recentTx = [
-    ...d.recentBills.map((b) => ({ kind: 'sell', no: b.billNo, date: b.date, ts: b.ts || '', party: b.customerName || 'Walk-in', by: b.cashier, mode: b.paymentMode, total: b.total, raw: b })),
-    ...(isAdmin ? (d.recentPurchases || []).map((p) => ({ kind: 'buy', no: p.purchaseNo, date: p.date, ts: p.ts || '', party: p.supplierName || 'Supplier', by: p.buyer, mode: p.paymentMode, total: p.total, raw: p })) : []),
-  ].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 8);
+    const recentTx = [
+      ...d.recentBills.map((b) => ({ kind: 'sell', no: b.billNo, date: b.date, ts: b.ts || '', party: b.customerName || 'Walk-in', by: b.cashier, mode: b.paymentMode, total: b.total, raw: b })),
+      ...(isAdmin ? (d.recentPurchases || []).map((p) => ({ kind: 'buy', no: p.purchaseNo, date: p.date, ts: p.ts || '', party: p.supplierName || 'Supplier', by: p.buyer, mode: p.paymentMode, total: p.total, raw: p })) : []),
+    ].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 8);
 
-  $('#recentBox').innerHTML = recentTx.length ? `<div class="scroll"><table><thead><tr><th>Type</th><th>Bill no</th><th>Date</th><th>Customer / Supplier</th><th>By</th><th>Mode</th><th class="r">Total</th><th></th></tr></thead><tbody>
+    $('#recentBox').innerHTML = recentTx.length ? `<div class="scroll"><table><thead><tr><th>Type</th><th>Bill no</th><th>Date</th><th>Customer / Supplier</th><th>By</th><th>Mode</th><th class="r">Total</th><th></th></tr></thead><tbody>
     ${recentTx.map((x, i) => `<tr><td><span class="badge ${x.kind === 'sell' ? 'up' : 'warn'}">${x.kind.toUpperCase()}</span></td>
       <td><b>${esc(x.no)}</b></td><td>${esc(x.date)}</td><td>${esc(x.party)}</td><td class="mute">${esc(x.by)}</td>
       <td><span class="badge">${esc(x.mode.toUpperCase())}</span></td><td class="r"><b>${money(x.total)}</b></td>
       <td class="r"><button class="ghost" data-tx="${i}">View / print</button></td></tr>`).join('')}
   </tbody></table></div>` : '<p class="mute">No bills yet.</p>';
 
-  $('#goBill').onclick = () => (location.hash = '#/billing');
-  if ($('#goBuy')) $('#goBuy').onclick = () => (location.hash = '#/buying');
-  $('#goProd').onclick = () => (location.hash = '#/products');
-  if ($('#dashExport')) $('#dashExport').onclick = safe(() => downloadExport('all'));
-  $('#dashRefresh').onclick = safe(() => dashboard(v, true));
-  document.querySelectorAll('[data-pm]').forEach((btn) => {
-    btn.onclick = () => {
-      payMode = btn.dataset.pm;
-      document.querySelectorAll('[data-pm]').forEach((b) => b.classList.toggle('active', b === btn));
-      drawPayments();
-  v.querySelectorAll('[data-ps]').forEach((btn) => {
-    btn.onclick = () => {
-      prodMode = btn.dataset.ps;
-      v.querySelectorAll('[data-ps]').forEach((b) => b.classList.toggle('active', b === btn));
-      drawProductSales();
-    };
-  });
-  drawProductSales();
-    };
-  });
-  drawPayments();
-  v.querySelectorAll('[data-ps]').forEach((btn) => {
-    btn.onclick = () => {
-      prodMode = btn.dataset.ps;
-      v.querySelectorAll('[data-ps]').forEach((b) => b.classList.toggle('active', b === btn));
-      drawProductSales();
-    };
-  });
-  drawProductSales();
-  $('#lowList').onclick = safe(async (e) => {
-    const b = e.target.closest('[data-restock]');
-    if (!b || !isAdmin) return;
-    const p = d.lowStock.find((x) => x.id == b.dataset.restock);
-    const n = Number(prompt(`How many ${p.unit} to add to "${p.name}"?`));
-    if (n > 0) { await api(`/products/${p.id}/restock`, { method: 'POST', body: { qty: n } }); await dashboard(v, true); }
-  });
-  v.querySelectorAll('[data-tx]').forEach((b) => {
-    b.onclick = () => {
-      const tx = recentTx[b.dataset.tx];
-      tx.kind === 'sell' ? invoice(tx.raw) : purchaseInvoice(tx.raw);
-    };
-  });
+    $('#goBill').onclick = () => (location.hash = '#/billing');
+    if ($('#goBuy')) $('#goBuy').onclick = () => (location.hash = '#/buying');
+    $('#goProd').onclick = () => (location.hash = '#/products');
+    if ($('#dashExport')) $('#dashExport').onclick = safe(() => downloadExport('all'));
+    $('#dashRefresh').onclick = safe(() => dashboard(v, true));
+    document.querySelectorAll('[data-pm]').forEach((btn) => {
+      btn.onclick = () => {
+        payMode = btn.dataset.pm;
+        document.querySelectorAll('[data-pm]').forEach((b) => b.classList.toggle('active', b === btn));
+        drawPayments();
+        v.querySelectorAll('[data-ps]').forEach((btn) => {
+          btn.onclick = () => {
+            prodMode = btn.dataset.ps;
+            v.querySelectorAll('[data-ps]').forEach((b) => b.classList.toggle('active', b === btn));
+            drawProductSales();
+          };
+        });
+        drawProductSales();
+      };
+    });
+    drawPayments();
+    v.querySelectorAll('[data-ps]').forEach((btn) => {
+      btn.onclick = () => {
+        prodMode = btn.dataset.ps;
+        v.querySelectorAll('[data-ps]').forEach((b) => b.classList.toggle('active', b === btn));
+        drawProductSales();
+      };
+    });
+    drawProductSales();
+    $('#lowList').onclick = safe(async (e) => {
+      const b = e.target.closest('[data-restock]');
+      if (!b || !isAdmin) return;
+      const p = d.lowStock.find((x) => x.id == b.dataset.restock);
+      const n = Number(prompt(`How many ${p.unit} to add to "${p.name}"?`));
+      if (n > 0) { await api(`/products/${p.id}/restock`, { method: 'POST', body: { qty: n } }); await dashboard(v, true); }
+    });
+    v.querySelectorAll('[data-tx]').forEach((b) => {
+      b.onclick = () => {
+        const tx = recentTx[b.dataset.tx];
+        tx.kind === 'sell' ? invoice(tx.raw) : purchaseInvoice(tx.raw);
+      };
+    });
   };
   const cachedDash = !forceRefresh && getCache.get('/reports/summary');
   if (cachedDash) {
@@ -544,24 +544,25 @@ async function dashboard(v, forceRefresh = false) {
 
 /* ---------- products ---------- */
 const FIELDS = [['name', 'Name', 'text'], ['sku', 'Barcode / item code', 'text'], ['price', 'Selling price (₹)', 'number'], ['costPrice', 'Cost price (₹)', 'number'],
-  ['stock', 'Stock', 'number'], ['unit', 'Unit (pcs, kg, ltr)', 'text'], ['gstPercent', 'GST %', 'number'], ['lowStockLimit', 'Low stock alert at', 'number']];
+['stock', 'Stock', 'number'], ['unit', 'Unit (pcs, kg, ltr)', 'text'], ['gstPercent', 'GST %', 'number'], ['lowStockLimit', 'Low stock alert at', 'number']];
 
 const CSV_ALIASES = {
   name: ['name', 'product', 'productname', 'item', 'itemname', 'title'],
   sku: ['sku', 'barcode', 'code', 'itemcode', 'productcode'],
-  price: ['price', 'sellingprice', 'sellprice', 'mrp', 'rate', 'sp', 'saleprice'],
-  costPrice: ['costprice', 'cost', 'buyprice', 'purchaseprice', 'cp', 'buyingprice'],
+  price: ['price', 'sell', 'sellrs', 'selling', 'sellingprice', 'sellprice', 'sale', 'saleprice', 'mrp', 'rate', 'sp'],
+  costPrice: ['costprice', 'cost', 'costrs', 'buy', 'buyprice', 'purchaseprice', 'cp', 'buyingprice'],
   stock: ['stock', 'qty', 'quantity', 'openingstock', 'count'],
   unit: ['unit', 'uom', 'units'],
-  gstPercent: ['gstpercent', 'gst', 'tax', 'taxpercent'],
-  lowStockLimit: ['lowstocklimit', 'lowstock', 'alert', 'minstock', 'lowstockalertat'],
+  gstPercent: ['gstpercent', 'gst', 'gstrate', 'tax', 'taxpercent'],
+  lowStockLimit: ['lowstocklimit', 'lowstock', 'lowalert', 'alert', 'minstock', 'lowstockalertat'],
 };
 
 function parseCsv(text) {
+  const src = String(text || '').replace(/^\uFEFF/, '');
   const rows = [];
   let row = [], val = '', inQ = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i], nx = text[i + 1];
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i], nx = src[i + 1];
     if (inQ) {
       if (ch === '"' && nx === '"') { val += '"'; i += 1; }
       else if (ch === '"') inQ = false;
@@ -654,9 +655,9 @@ async function products(v) {
           <th>#</th><th>Name *</th><th>Code</th><th>Sell ₹ *</th><th>Cost ₹ *</th><th>Stock *</th><th>Unit *</th><th>GST % *</th><th>Low Alert *</th><th></th>
         </tr></thead><tbody id="bulkBody">
           ${bulkRows.map((r, i) => {
-            const badName = !String(r.name || '').trim();
-            const badPrice = r.price === '' || Number(r.price) < 0 || Number.isNaN(Number(r.price));
-            return `<tr><td class="mute">${i + 1}</td>
+        const badName = !String(r.name || '').trim();
+        const badPrice = r.price === '' || Number(r.price) < 0 || Number.isNaN(Number(r.price));
+        return `<tr><td class="mute">${i + 1}</td>
               <td><input data-i="${i}" data-f="name" class="${badName ? 'bad' : ''}" value="${esc(r.name)}"></td>
               <td><input data-i="${i}" data-f="sku" value="${esc(r.sku)}"></td>
               <td><input data-i="${i}" data-f="price" type="number" min="0" step="any" class="${badPrice ? 'bad' : ''}" value="${esc(r.price)}"></td>
@@ -666,7 +667,7 @@ async function products(v) {
               <td><input data-i="${i}" data-f="gstPercent" type="number" min="0" max="100" step="any" value="${esc(r.gstPercent)}"></td>
               <td><input data-i="${i}" data-f="lowStockLimit" type="number" min="0" step="any" value="${esc(r.lowStockLimit)}"></td>
               <td><button type="button" class="ghost" data-rm="${i}">✕</button></td></tr>`;
-          }).join('')}
+      }).join('')}
         </tbody></table></div>
         <p id="bulkErr" class="err"></p>
         <div class="row" style="margin:10px 0 0">
@@ -1054,9 +1055,12 @@ async function billing(v) {
     saveBtn.innerHTML = `${spin()} Saving bill...`;
     try {
       if (!isValidPhone($('#cp').value)) { $('#err').textContent = 'Customer phone must be 10 digits'; saveBtn.textContent = 'Save and print bill'; saveBtn.disabled = false; return; }
-      const b = await api('/bills', { method: 'POST', body: {
-        items: a.rows.map((x) => ({ productId: x.id, qty: x.qty })), discount: Number($('#disc').value), paymentMode: $('#mode').value,
-        customerName: $('#cn').value, customerPhone: $('#cp').value } });
+      const b = await api('/bills', {
+        method: 'POST', body: {
+          items: a.rows.map((x) => ({ productId: x.id, qty: x.qty })), discount: Number($('#disc').value), paymentMode: $('#mode').value,
+          customerName: $('#cn').value, customerPhone: $('#cp').value
+        }
+      });
       invoice(b, getAutoPrint());
       if (billTabs.length > 1) {
         billTabs = billTabs.filter((t) => t.id !== tab.id);
@@ -1160,7 +1164,7 @@ async function bills(v) {
         ${rets.map((r) => `<tr><td><b>${esc(r.returnNo)}</b></td><td>${esc(r.billNo)}</td><td>${esc(r.date)}</td><td>${esc(r.customerName)}</td><td class="mute">${esc(r.reason)}</td><td class="r">${money(r.refundAmount)}</td></tr>`).join('')}</tbody></table>` : '<p class="mute">No returns yet.</p>'}</div>`;
     });
   }
-  let t; ['#s', '#from', '#to'].forEach((id) => ($(id).oninput = () => { clearTimeout(t); t = setTimeout(safe(load), 250); }));
+  let t;['#s', '#from', '#to'].forEach((id) => ($(id).oninput = () => { clearTimeout(t); t = setTimeout(safe(load), 250); }));
   $('#rows').onclick = safe(async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.i !== undefined) invoice(list[b.dataset.i]);
@@ -1299,10 +1303,13 @@ async function buying(v) {
     saveBtn.innerHTML = `${spin()} Saving purchase...`;
     try {
       if (!isValidPhone($('#sp').value)) { $('#err').textContent = 'Supplier phone must be 10 digits'; saveBtn.textContent = 'Save and print purchase bill'; saveBtn.disabled = false; return; }
-      const p = await api('/purchases', { method: 'POST', body: {
-        items: a.rows.map((x) => ({ productId: x.id, qty: x.qty, costPrice: x.buyCost, gstPercent: x.gstPercent })),
-        discount: Number($('#disc').value), paymentMode: $('#mode').value,
-        supplierName: $('#sn').value, supplierPhone: $('#sp').value, supplierBillNo: $('#sb').value } });
+      const p = await api('/purchases', {
+        method: 'POST', body: {
+          items: a.rows.map((x) => ({ productId: x.id, qty: x.qty, costPrice: x.buyCost, gstPercent: x.gstPercent })),
+          discount: Number($('#disc').value), paymentMode: $('#mode').value,
+          supplierName: $('#sn').value, supplierPhone: $('#sp').value, supplierBillNo: $('#sb').value
+        }
+      });
       purchaseInvoice(p, getAutoPrint()); await buying(v);
     } catch (x) { $('#err').textContent = x.message; saveBtn.textContent = 'Save purchase bill'; saveBtn.disabled = false; }
   };
@@ -1371,7 +1378,7 @@ async function purchases(v) {
       $('#sum').innerHTML = `<b>${list.length}</b> purchase bills, total <b>${money(list.reduce((s, p) => s + p.total, 0))}</b>`;
     });
   };
-  let t; ['#s', '#from', '#to'].forEach((id) => ($(id).oninput = () => { clearTimeout(t); t = setTimeout(safe(load), 250); }));
+  let t;['#s', '#from', '#to'].forEach((id) => ($(id).oninput = () => { clearTimeout(t); t = setTimeout(safe(load), 250); }));
   $('#rows').onclick = (e) => { const b = e.target.closest('button'); if (b) purchaseInvoice(list[b.dataset.i]); };
   await load();
 }
@@ -1527,7 +1534,7 @@ async function expenses(v) {
     await api('/expenses', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
     e.target.reset(); await load();
   });
-  let t; ['#s', '#from', '#to'].forEach((id) => ($(id).oninput = () => { clearTimeout(t); t = setTimeout(safe(load), 250); }));
+  let t;['#s', '#from', '#to'].forEach((id) => ($(id).oninput = () => { clearTimeout(t); t = setTimeout(safe(load), 250); }));
   $('#rows').onclick = safe(async (e) => {
     const b = e.target.closest('[data-del]'); if (!b) return;
     if (confirm('Delete this expense?')) { await api(`/expenses/${b.dataset.del}`, { method: 'DELETE' }); await load(); }

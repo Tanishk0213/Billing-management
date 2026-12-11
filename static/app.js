@@ -36,7 +36,6 @@ document.addEventListener('input', (e) => {
 
 let user = null, cfg = {}, needsSetup = false, loginMode = 'login', otpSent = false, resendTimer = null;
 let billTabs = [], activeBillId = 0, nextBillTabSeq = 1;
-let aiMessages = [], aiStatusInfo = null;
 const getCache = new Map(), inflightGet = new Map();
 let loaderCount = 0;
 
@@ -330,7 +329,7 @@ $('#loginForm').onsubmit = async (e) => {
     btn.textContent = loginMode === 'register' ? (otpSent ? 'Verify & Create Shop' : 'Send email code') : 'Login';
   }
 };
-$('#logout').onclick = async () => { await api('/auth/logout', { method: 'POST' }); user = null; aiMessages = []; aiStatusInfo = null; setAuthHint(false); getCache.clear(); resetBillTabs(); showLogin(); };
+$('#logout').onclick = async () => { await api('/auth/logout', { method: 'POST' }); user = null; setAuthHint(false); getCache.clear(); resetBillTabs(); showLogin(); };
 
 function startApp() {
   setAuthHint(true);
@@ -356,7 +355,7 @@ const routes = {
   '/': dashboard, '/billing': billing, '/products': products, '/bills': bills,
   '/customers': customers, '/buying': buying, '/purchases': purchases,
   '/suppliers': suppliers, '/expenses': expenses, '/stock-log': stockLog, '/staff': staff,
-  '/ai': aiCopilot, '/support': support
+  '/support': support
 };
 function routeHasCache(path) {
   const map = {
@@ -364,7 +363,7 @@ function routeHasCache(path) {
     '/products': ['/products', '/products?search='], '/bills': ['/bills?'],
     '/purchases': ['/purchases?'], '/customers': ['/customers?search='],
     '/suppliers': ['/suppliers?search='], '/expenses': ['/expenses?'],
-    '/stock-log': ['/stock-logs?search='], '/staff': ['/users'], '/ai': ['/ai/status'], '/support': ['/support'],
+    '/stock-log': ['/stock-logs?search='], '/staff': ['/users'], '/support': ['/support'],
   };
   return (map[path] || []).some((k) => getCache.has(k));
 }
@@ -1892,174 +1891,5 @@ const loginSupBtn = $('#loginSupportBtn');
 if (loginSupBtn) loginSupBtn.onclick = () => openSupportModal('Login / Register');
 const topSupBtn = $('#topSupportBtn');
 if (topSupBtn) topSupBtn.onclick = () => openSupportModal();
-
-/* ---------- NexaAI Agentic Copilot ---------- */
-function formatAiText(raw) {
-  const lines = String(raw || '').split('\n');
-  let html = '';
-  let inList = false;
-  const inline = (s) => esc(s)
-    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>');
-  for (const line of lines) {
-    const t = line.trim();
-    if (t.startsWith('- ')) {
-      if (!inList) { html += '<ul>'; inList = true; }
-      html += `<li>${inline(t.slice(2))}</li>`;
-    } else {
-      if (inList) { html += '</ul>'; inList = false; }
-      if (t) html += `<div style="margin-bottom:4px">${inline(t)}</div>`;
-    }
-  }
-  if (inList) html += '</ul>';
-  return html || '<div></div>';
-}
-
-async function aiCopilot(v) {
-  const isAdmin = user.role === 'admin';
-  if (!aiStatusInfo) aiStatusInfo = await api('/ai/status', { loader: false }).catch(() => ({ label: 'Smart Local Engine (Free)', cloudConfigured: false }));
-  if (!aiMessages.length) {
-    aiMessages.push({
-      role: 'assistant',
-      text: `Vanakkam **${user.name}**! I am **NexaAI**, your Agentic Shop Copilot for **${cfg.shop}**.\n- Ask live business insights (sales, profit, top sellers, low stock, pending Udhaar).\n- Or tell me an action like \`bill Ravi 9876543210 2 Sugar 1kg upi\`${isAdmin ? ', `add expense EB bill 1200 upi`, or `restock Sugar 1kg 20`' : ''}. I will always ask your confirmation before saving.`,
-      tools: [],
-    });
-  }
-
-  const prompts = [
-    { label: "Today's sales", q: "Today's sales summary" },
-    { label: 'Low stock & reorder', q: 'Low stock and reorder suggestions' },
-    { label: 'Top & slow sellers', q: 'Top and low selling products this month' },
-    { label: 'Pending Udhaar', q: 'Pending Udhaar customers' },
-    { label: 'Recent bills', q: 'Show recent bills' },
-  ];
-  if (isAdmin) {
-    prompts.push({ label: 'Monthly profit & expenses', q: 'Monthly profit and expenses' });
-    prompts.push({ label: 'Supplier dues', q: 'Supplier dues' });
-  }
-
-  v.innerHTML = `<div class="row">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <h1 style="margin:0">NexaAI Copilot</h1>
-        <span class="badge up" id="aiEngineBadge">${esc(aiStatusInfo.label || 'Smart Local Engine (Free)')}</span>
-      </div>
-      <button type="button" class="ghost" id="aiClear">Clear chat</button>
-    </div>
-    <div class="ai-shell">
-      <div class="card" style="padding:12px 14px">
-        <div class="ai-chips" id="aiChips">${prompts.map((p) => `<button type="button" class="ai-chip" data-q="${esc(p.q)}">${esc(p.label)}</button>`).join('')}</div>
-      </div>
-      <div class="card">
-        <div class="ai-feed" id="aiFeed"></div>
-        <form class="ai-compose" id="aiForm" style="margin-top:10px">
-          <input id="aiInput" placeholder='Ask about sales, low stock, Udhaar, or type "bill Ravi 9876543210 2 ..."'>
-          <button type="submit" id="aiSendBtn">Ask AI</button>
-        </form>
-        ${aiStatusInfo.cloudConfigured ? '' : '<small class="mute" style="display:block;margin-top:7px">Running on built-in Free Local Tool Agent (unlimited forever). Optional: add a free <code>GEMINI_API_KEY</code> or <code>GROQ_API_KEY</code> env var for conversational Tanglish/Tamil AI.</small>'}
-      </div>
-    </div>`;
-
-  const feed = $('#aiFeed');
-  const drawFeed = () => {
-    feed.innerHTML = aiMessages.map((m, idx) => {
-      if (m.role === 'user') return `<div class="ai-msg user">${esc(m.text)}</div>`;
-      const toolsHtml = m.tools && m.tools.length
-        ? `<div class="ai-tools">${m.tools.map((t) => `<span class="ai-tool-pill">${esc(t)}</span>`).join('')}</div>`
-        : '';
-      let actHtml = '';
-      const act = m.pendingAction;
-      if (act && !act.done && !act.cancelled) {
-        actHtml = `<div class="ai-act-card">
-          <div class="ai-act-head">${esc(act.title)}</div>
-          <div class="ai-act-grid">${(act.fields || []).map((f) => `<div class="ai-act-row"><span>${esc(f.label)}</span><span>${esc(f.value)}</span></div>`).join('')}</div>
-          <div class="row" style="margin:0;justify-content:flex-end;gap:8px">
-            <button type="button" class="ghost" data-ai-cancel="${idx}">Cancel</button>
-            <button type="button" data-ai-confirm="${idx}">Confirm &amp; Execute</button>
-          </div>
-        </div>`;
-      } else if (act && act.done) {
-        actHtml = `<div class="ok-box" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <span>${esc(act.doneMessage || 'Done!')}</span>
-          ${act.billResult ? `<button type="button" class="ghost" data-ai-print="${idx}">View / Print Bill</button>` : ''}
-        </div>`;
-      } else if (act && act.cancelled) {
-        actHtml = `<div class="mute" style="margin-top:6px;font-size:12px">Cancelled.</div>`;
-      }
-      return `<div class="ai-msg bot">${toolsHtml}${formatAiText(m.text)}${actHtml}</div>`;
-    }).join('');
-    feed.scrollTop = feed.scrollHeight;
-  };
-  drawFeed();
-
-  let busy = false;
-  const sendQuestion = async (qText) => {
-    const msg = String(qText || '').trim();
-    if (!msg || busy) return;
-    busy = true;
-    $('#aiInput').value = '';
-    $('#aiSendBtn').disabled = true;
-    const history = aiMessages.slice(-6).map((m) => ({ role: m.role, text: m.text }));
-    aiMessages.push({ role: 'user', text: msg });
-    aiMessages.push({ role: 'assistant', text: 'Checking live shop data...', tools: [] });
-    drawFeed();
-    try {
-      const res = await api('/ai/chat', { method: 'POST', body: { message: msg, history }, loader: false });
-      aiMessages[aiMessages.length - 1] = {
-        role: 'assistant',
-        text: res.reply,
-        tools: res.toolCalls || [],
-        pendingAction: res.pendingAction || null,
-      };
-      if (res.engineLabel) {
-        aiStatusInfo.label = res.engineLabel;
-        const badge = $('#aiEngineBadge');
-        if (badge) badge.textContent = res.engineLabel;
-      }
-    } catch (e) {
-      aiMessages[aiMessages.length - 1] = { role: 'assistant', text: `Error: ${e.message}`, tools: [] };
-    } finally {
-      busy = false;
-      $('#aiSendBtn').disabled = false;
-      drawFeed();
-    }
-  };
-
-  $('#aiForm').onsubmit = (e) => {
-    e.preventDefault();
-    sendQuestion($('#aiInput').value);
-  };
-  $('#aiChips').onclick = (e) => {
-    const b = e.target.closest('[data-q]');
-    if (b) sendQuestion(b.dataset.q);
-  };
-  $('#aiClear').onclick = () => {
-    aiMessages = [];
-    aiCopilot(v);
-  };
-  feed.onclick = safe(async (e) => {
-    const cBtn = e.target.closest('[data-ai-confirm]');
-    if (cBtn) {
-      const m = aiMessages[Number(cBtn.dataset.aiConfirm)];
-      if (!m || !m.pendingAction || m.pendingAction.done) return;
-      const res = await api('/ai/confirm', { method: 'POST', body: { token: m.pendingAction.token }, loader: 'Executing action...' });
-      m.pendingAction.done = true;
-      m.pendingAction.doneMessage = res.message;
-      if (res.actionType === 'bill') m.pendingAction.billResult = res.result;
-      drawFeed();
-      return;
-    }
-    const xBtn = e.target.closest('[data-ai-cancel]');
-    if (xBtn) {
-      const m = aiMessages[Number(xBtn.dataset.aiCancel)];
-      if (m && m.pendingAction) { m.pendingAction.cancelled = true; drawFeed(); }
-      return;
-    }
-    const pBtn = e.target.closest('[data-ai-print]');
-    if (pBtn) {
-      const m = aiMessages[Number(pBtn.dataset.aiPrint)];
-      if (m && m.pendingAction && m.pendingAction.billResult) invoice(m.pendingAction.billResult);
-    }
-  });
-}
 
 init();

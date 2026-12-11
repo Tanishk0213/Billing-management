@@ -432,7 +432,7 @@ async function dashboard(v, forceRefresh = false) {
     </div>
     <div class="grid2-eq">
       <section class="card">
-        <div class="card-head"><h3>Product sales (High &amp; Low)</h3>
+        <div class="card-head"><h3>Top sellers</h3>
           <div class="seg"><button type="button" data-ps="today" class="active">Today</button><button type="button" data-ps="month">Month</button></div></div>
         <div id="prodSalesBody"></div></section>
       <section class="card">

@@ -387,11 +387,11 @@ async function dashboard(v, forceRefresh = false) {
     $('#prodSalesBody').innerHTML = `
       <div style="margin-bottom:12px">
         <div class="line" style="padding:0 0 4px"><span class="badge up">High Selling (${periodLabel})</span><small class="mute">Most sold</small></div>
-        ${renderRows(ps.high || [], `No sales ${periodLabel} yet.`, true)}
+        ${renderRows((ps.high || []).slice(0, 3), `No sales ${periodLabel} yet.`, true)}
       </div>
       <div style="border-top:1px dashed var(--line);padding-top:10px">
         <div class="line" style="padding:0 0 4px"><span class="badge warn">Low Selling (${periodLabel})</span><small class="mute">Least / unsold</small></div>
-        ${renderRows(ps.low || [], 'No products added yet.', false)}
+        ${renderRows((ps.low || []).slice(0, 3), 'No products added yet.', false)}
       </div>`;
   };
 

@@ -262,6 +262,8 @@ class ShopBillingTestSuite(unittest.TestCase):
             "paymentMode": "cash", "items": [{"productId": pid2, "qty": 4}],
         })
         summary2 = self.client.get("/api/reports/summary").get_json()
+        self.assertLessEqual(len(summary2["productSalesToday"]["high"]), 3)
+        self.assertLessEqual(len(summary2["productSalesToday"]["low"]), 3)
         self.assertEqual(summary2["productSalesToday"]["high"][0]["name"], "Shampoo")
         self.assertEqual(summary2["productSalesToday"]["high"][0]["qty"], 4.0)
         self.assertEqual(summary2["productSalesToday"]["low"][0]["name"], "Soap")

@@ -2163,8 +2163,8 @@ def summary():
             for pid, p_name, p_unit in all_prods
         ]
         sold_all = [x for x in prod_entries if x["qty"] > 0] + extra_sold
-        high = sorted(sold_all, key=lambda x: (-x["qty"], -x["revenue"], x["name"].lower()))[:5]
-        low_list = sorted(prod_entries, key=lambda x: (x["qty"], x["revenue"], x["name"].lower()))[:5]
+        high = sorted(sold_all, key=lambda x: (-x["qty"], -x["revenue"], x["name"].lower()))[:3]
+        low_list = sorted(prod_entries, key=lambda x: (x["qty"], x["revenue"], x["name"].lower()))[:3]
         return dict(high=high, low=low_list)
 
     product_sales_today = _build_prod_sales(0, 1)

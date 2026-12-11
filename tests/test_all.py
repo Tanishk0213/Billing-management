@@ -385,6 +385,61 @@ class ShopBillingTestSuite(unittest.TestCase):
         self.assertIsNone(next_day["user"])
         self.assertEqual(self.client.get("/api/products").status_code, 401)
 
+    def test_09_agentic_ai_tools_and_confirmed_actions(self):
+        self._register_shop(self.client, "AI Shop", "Admin", "aishop@gmail.com")
+        pid = self.client.post("/api/products", json={
+            "name": "Basmati Rice 1kg", "sku": "GR001", "price": 120, "costPrice": 95,
+            "stock": 3, "unit": "pcs", "gstPercent": 5, "lowStockLimit": 5,
+        }).get_json()["id"]
+        self.client.post("/api/users", json={
+            "name": "Cashier AI", "email": "cashierai@gmail.com", "password": "Staff@123", "role": "staff"
+        })
+
+        st = self.client.get("/api/ai/status")
+        self.assertEqual(st.status_code, 200)
+        self.assertEqual(st.get_json()["primary"], "local")
+
+        # Read tools work with live DB values
+        low = self.client.post("/api/ai/chat", json={"message": "Low stock and reorder suggestions"}).get_json()
+        self.assertIn("Basmati Rice 1kg", low["reply"])
+        self.assertIn("Scanned low stock items", low["toolCalls"])
+
+        # Proposal 1: Add expense -> must NOT mutate DB before confirm
+        exp_prop = self.client.post("/api/ai/chat", json={"message": "add expense EB Bill 1500 upi"}).get_json()
+        self.assertIsNotNone(exp_prop["pendingAction"])
+        self.assertEqual(len(self.client.get("/api/expenses").get_json()), 0)
+
+        exp_conf = self.client.post("/api/ai/confirm", json={"token": exp_prop["pendingAction"]["token"]})
+        self.assertEqual(exp_conf.status_code, 201)
+        self.assertEqual(len(self.client.get("/api/expenses").get_json()), 1)
+
+        # Proposal 2: Restock product -> confirm increments stock
+        rs_prop = self.client.post("/api/ai/chat", json={"message": "restock Basmati Rice 1kg 10"}).get_json()
+        self.assertIsNotNone(rs_prop["pendingAction"])
+        rs_conf = self.client.post("/api/ai/confirm", json={"token": rs_prop["pendingAction"]["token"]})
+        self.assertEqual(rs_conf.status_code, 200)
+        self.assertEqual(self.client.get(f"/api/products").get_json()[0]["stock"], 13.0)
+
+        # Proposal 3: Create bill -> confirm saves bill & reduces stock
+        bill_prop = self.client.post("/api/ai/chat", json={"message": "bill Ravi 9876543210 2 Basmati Rice 1kg upi"}).get_json()
+        self.assertIsNotNone(bill_prop["pendingAction"])
+        self.assertEqual(bill_prop["pendingAction"]["type"], "bill")
+        bill_conf = self.client.post("/api/ai/confirm", json={"token": bill_prop["pendingAction"]["token"]})
+        self.assertEqual(bill_conf.status_code, 201)
+        self.assertEqual(bill_conf.get_json()["result"]["billNo"], "INV-00001")
+        self.assertEqual(self.client.get("/api/products").get_json()[0]["stock"], 11.0)
+
+        # Sales summary tool reflects new bill & expense
+        summ = self.client.post("/api/ai/chat", json={"message": "Today's sales summary"}).get_json()
+        self.assertIn("252.00", summ["reply"])
+
+        # Cross-shop/user isolation: another user or staff cannot confirm admin action or other shop token
+        staff_client = shop_app.app.test_client()
+        staff_client.post("/api/auth/login", json={"email": "cashierai@gmail.com", "password": "Staff@123"})
+        self.assertEqual(staff_client.post("/api/ai/confirm", json={"token": exp_prop["pendingAction"]["token"]}).status_code, 403)
+        staff_exp = staff_client.post("/api/ai/chat", json={"message": "add expense Tea 50 cash"}).get_json()
+        self.assertIsNone(staff_exp.get("pendingAction"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

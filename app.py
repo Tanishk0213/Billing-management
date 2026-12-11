@@ -28,6 +28,8 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import aliased, selectinload
 from werkzeug.security import generate_password_hash, check_password_hash
 
+import ai_agent
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 DB_URI = (os.environ.get("DATABASE_URL") or "").strip() or f"sqlite:///{os.path.join(BASE_DIR, 'shop.db')}"
@@ -1637,11 +1639,9 @@ def products_edit(pid):
     db.session.commit()
     return jsonify(p.to_dict())
 
-@app.post("/api/products/<int:pid>/restock")
-@admin_required
-def products_restock(pid):
-    M = shop_models(current_shop_id())
-    qty = num((request.get_json(silent=True) or {}).get("qty"))
+def _restock_product_for_shop(sid, pid, qty_raw):
+    M = shop_models(sid)
+    qty = num(qty_raw)
     if qty is None or qty <= 0:
         raise ApiError("Enter a quantity above 0")
     p = M.Product.query.filter_by(id=pid).first_or_404()
@@ -1649,7 +1649,13 @@ def products_restock(pid):
     log_stock(M, p.id, p.name, qty, "restock", f"PRD-{p.id}")
     db.session.commit()
     db.session.refresh(p)
-    return jsonify(p.to_dict())
+    return p.to_dict()
+
+@app.post("/api/products/<int:pid>/restock")
+@admin_required
+def products_restock(pid):
+    d = request.get_json(silent=True) or {}
+    return jsonify(_restock_product_for_shop(current_shop_id(), pid, d.get("qty")))
 
 @app.delete("/api/products/<int:pid>")
 @admin_required
@@ -1660,15 +1666,11 @@ def products_del(pid):
 
 
 # ---------- bills ----------
-@app.post("/api/bills")
-@login_required
-def bills_create():
-    sid = current_shop_id()
+def _create_bill_for_shop(sid, d, cashier_name):
     M = shop_models(sid)
-    d = request.get_json(silent=True) or {}
     cname = clean_name(d.get("customerName"), "Customer name")
     cphone = clean_phone(d.get("customerPhone"), required=True, label="Customer phone")
-    disc_val = num(d.get("discount"))
+    disc_val = num(d.get("discount", 0))
     if disc_val is None or disc_val < 0:
         raise ApiError("Discount is required (enter 0 if none)")
     want = {}
@@ -1684,7 +1686,6 @@ def bills_create():
     if not want:
         raise ApiError("Add at least one item")
     mode = d.get("paymentMode") if d.get("paymentMode") in ("cash", "upi", "card", "credit") else "cash"
-    cashier_name = session["name"]
 
     def _do():
         products = {p.id: p for p in M.Product.query.filter(M.Product.id.in_(list(want))).all()}
@@ -1726,7 +1727,13 @@ def bills_create():
         res["returned"] = False
         return res
 
-    return jsonify(run_tx(_do)), 201
+    return run_tx(_do)
+
+@app.post("/api/bills")
+@login_required
+def bills_create():
+    d = request.get_json(silent=True) or {}
+    return jsonify(_create_bill_for_shop(current_shop_id(), d, session["name"])), 201
 
 def apply_date_filter(qry, col, args):
     try:
@@ -1921,11 +1928,8 @@ def expenses_list():
         qry = qry.filter(or_(M.Expense.title.ilike(like), M.Expense.category.ilike(like), M.Expense.notes.ilike(like)))
     return jsonify([e.to_dict() for e in qry.order_by(M.Expense.id.desc()).limit(200)])
 
-@app.post("/api/expenses")
-@admin_required
-def expenses_add():
-    M = shop_models(current_shop_id())
-    d = request.get_json(silent=True) or {}
+def _create_expense_for_shop(sid, d, added_by):
+    M = shop_models(sid)
     title = (d.get("title") or "").strip()
     cat = (d.get("category") or "").strip()
     notes = (d.get("notes") or "").strip()
@@ -1935,9 +1939,15 @@ def expenses_add():
     if amt is None or amt <= 0:
         raise ApiError("Enter an amount above 0")
     mode = d.get("paymentMode") if d.get("paymentMode") in ("cash", "upi", "card") else "cash"
-    e = M.Expense(title=title, category=cat, amount=q2(amt), payment_mode=mode, notes=notes, added_by=session["name"])
+    e = M.Expense(title=title, category=cat, amount=q2(amt), payment_mode=mode, notes=notes, added_by=added_by)
     db.session.add(e); db.session.commit()
-    return jsonify(e.to_dict()), 201
+    return e.to_dict()
+
+@app.post("/api/expenses")
+@admin_required
+def expenses_add():
+    d = request.get_json(silent=True) or {}
+    return jsonify(_create_expense_for_shop(current_shop_id(), d, session["name"])), 201
 
 @app.delete("/api/expenses/<int:eid>")
 @admin_required
@@ -2087,11 +2097,8 @@ def stock_logs_list():
 
 
 # ---------- dashboard ----------
-@app.get("/api/reports/summary")
-@login_required
-def summary():
-    M = shop_models(current_shop_id())
-    is_admin = session.get("role") == "admin"
+def _build_summary_data(sid, is_admin):
+    M = shop_models(sid)
     today = now_ist().date()
     day0 = lambda d: datetime.combine(d, dtime.min)
     today_start = day0(today)
@@ -2232,7 +2239,7 @@ def summary():
         pur_today_tot = pur_month_tot = pur_month_gst = exp_today_tot = month_exp = month_ret = month_profit = 0.0
         pur_today_cnt = pur_month_cnt = exp_today_cnt = exp_month_cnt = 0
 
-    return jsonify(
+    return dict(
         today=dict(total=round(today_total, 2), count=today_count, avg=today_avg, gst=round(today_gst, 2), discount=round(today_disc, 2)),
         yesterday=dict(total=days[-2]["total"], count=days[-2]["count"]),
         month=dict(total=round(month_sales, 2), count=month_count, gstOut=round(month_gst_out, 2), returns=month_ret, profit=month_profit),
@@ -2253,6 +2260,11 @@ def summary():
         productCount=int(p_stats[0] or 0), stockValue=f(p_stats[3]), retailValue=f(p_stats[4]),
         recentBills=recent_bills, recentPurchases=recent_purchases,
     )
+
+@app.get("/api/reports/summary")
+@login_required
+def summary():
+    return jsonify(_build_summary_data(current_shop_id(), session.get("role") == "admin"))
 
 
 def _csv_cell(v):
@@ -2354,6 +2366,302 @@ def _collect_shop_export_sections(sid):
          ["ID", "Date", "Product ID", "Product Name", "Qty Change", "Reason", "Ref No", "By"],
          [[l.id, fmt_dt(l.created_at), l.product_id, l.product_name, f(l.change_qty), l.reason, l.ref_no, l.user_name] for l in stock_logs]),
     ]
+
+
+# ---------- NexaAI Agentic Co-pilot ----------
+def _ai_match_product(M, query):
+    q = (query or "").strip()
+    if not q:
+        return None, []
+    exact = M.Product.query.filter(or_(func.lower(M.Product.sku) == q.lower(), func.lower(M.Product.name) == q.lower())).first()
+    if exact:
+        return exact, [exact]
+    cands = M.Product.query.filter(or_(M.Product.name.ilike(f"%{q}%"), M.Product.sku.ilike(f"%{q}%"))).order_by(M.Product.name).limit(6).all()
+    if len(cands) == 1:
+        return cands[0], cands
+    return None, cands
+
+
+def _ai_tool_runner(sid, uid, user_name, role):
+    is_admin = role == "admin"
+    M = shop_models(sid)
+    secret = app.config["SECRET_KEY"]
+
+    def _safe_prod(p):
+        d = p.to_dict()
+        if not is_admin:
+            d.pop("costPrice", None)
+        return d
+
+    def _sign_proposal(action_type, title, summary, fields, payload):
+        token = ai_agent.make_action_token(secret, {
+            "sid": sid, "uid": uid, "role": role,
+            "type": action_type, "payload": payload,
+        })
+        return {
+            "token": token,
+            "type": action_type,
+            "title": title,
+            "summary": summary,
+            "fields": fields,
+        }
+
+    def exec_tool(name, args):
+        args = args if isinstance(args, dict) else {}
+        if name == "get_shop_summary":
+            return _build_summary_data(sid, is_admin), None
+
+        if name == "get_low_stock_products":
+            out_only = bool(args.get("include_out_only"))
+            cond = (M.Product.stock <= 0) if out_only else (M.Product.stock <= M.Product.low_stock_limit)
+            rows = M.Product.query.filter(cond).order_by(M.Product.stock, M.Product.name).limit(25).all()
+            items = []
+            for p in rows:
+                d = _safe_prod(p)
+                target = max(float(p.low_stock_limit or 5) * 3, 10.0)
+                d["suggestedReorder"] = max(1, round(target - float(p.stock or 0)))
+                items.append(d)
+            return {"count": len(items), "items": items}, None
+
+        if name == "search_products":
+            q = (args.get("query") or "").strip()
+            qry = M.Product.query
+            if q:
+                qry = qry.filter(or_(M.Product.name.ilike(f"%{q}%"), M.Product.sku.ilike(f"%{q}%")))
+            rows = qry.order_by(M.Product.name).limit(20).all()
+            return {"count": len(rows), "products": [_safe_prod(p) for p in rows]}, None
+
+        if name == "get_udhaar_customers":
+            q = (args.get("search") or "").strip()
+            only_pending = args.get("only_pending", True)
+            qry = M.Customer.query
+            if only_pending:
+                qry = qry.filter(M.Customer.credit_balance > 0)
+            if q:
+                qry = qry.filter(or_(M.Customer.name.ilike(f"%{q}%"), M.Customer.phone.ilike(f"%{q}%")))
+            rows = qry.order_by(M.Customer.credit_balance.desc(), M.Customer.name).limit(25).all()
+            total_pending = sum(f(c.credit_balance) for c in rows)
+            return {"totalPending": round(total_pending, 2), "customers": [c.to_dict() for c in rows]}, None
+
+        if name == "get_recent_bills":
+            q = (args.get("search") or "").strip()
+            lim = max(1, min(15, int(args.get("limit") or 8)))
+            qry = M.Bill.query.options(selectinload(M.Bill.items))
+            if q:
+                qry = qry.filter(or_(M.Bill.bill_no.ilike(f"%{q}%"), M.Bill.customer_name.ilike(f"%{q}%"), M.Bill.customer_phone.ilike(f"%{q}%")))
+            rows = qry.order_by(M.Bill.id.desc()).limit(lim).all()
+            ret_ids = {r[0] for r in db.session.query(M.BillReturn.bill_id).filter(M.BillReturn.bill_id.in_([b.id for b in rows])).all()} if rows else set()
+            out = []
+            for b in rows:
+                d = b.to_dict()
+                d["returned"] = b.id in ret_ids
+                out.append(d)
+            return {"bills": out}, None
+
+        if name == "get_supplier_dues":
+            if not is_admin:
+                return {"error": "Admin access required for supplier dues"}, None
+            q = (args.get("search") or "").strip()
+            qry = M.Supplier.query
+            if q:
+                qry = qry.filter(or_(M.Supplier.name.ilike(f"%{q}%"), M.Supplier.phone.ilike(f"%{q}%")))
+            rows = qry.filter(M.Supplier.due_balance > 0).order_by(M.Supplier.due_balance.desc()).limit(25).all()
+            return {"totalDue": round(sum(f(s.due_balance) for s in rows), 2), "suppliers": [s.to_dict() for s in rows]}, None
+
+        if name == "get_recent_expenses":
+            if not is_admin:
+                return {"error": "Admin access required for expenses"}, None
+            q = (args.get("search") or "").strip()
+            lim = max(1, min(15, int(args.get("limit") or 8)))
+            qry = M.Expense.query
+            if q:
+                qry = qry.filter(or_(M.Expense.title.ilike(f"%{q}%"), M.Expense.category.ilike(f"%{q}%"), M.Expense.notes.ilike(f"%{q}%")))
+            rows = qry.order_by(M.Expense.id.desc()).limit(lim).all()
+            return {"expenses": [e.to_dict() for e in rows]}, None
+
+        if name == "propose_expense":
+            if not is_admin:
+                return {"error": "Only Admins can record expenses"}, None
+            title = (args.get("title") or "").strip()
+            amt = num(args.get("amount"))
+            cat = (args.get("category") or "general").strip().lower()
+            if cat not in ("rent", "electricity", "salary", "transport", "maintenance", "general"):
+                cat = "general"
+            mode = (args.get("payment_mode") or "cash").strip().lower()
+            if mode not in ("cash", "upi", "card"):
+                mode = "cash"
+            notes = (args.get("notes") or f"Recorded by {user_name} via NexaAI").strip()
+            if not title or amt is None or amt <= 0:
+                return {"error": "Expense title and positive amount are required"}, None
+            amt_f = round(float(amt), 2)
+            act = _sign_proposal(
+                "expense",
+                "Confirm Expense Entry",
+                f"{title} — Rs.{amt_f:,.2f} ({mode.upper()})",
+                [
+                    {"label": "Title", "value": title},
+                    {"label": "Category", "value": cat.title()},
+                    {"label": "Amount", "value": f"Rs.{amt_f:,.2f}"},
+                    {"label": "Payment", "value": mode.upper()},
+                    {"label": "Notes", "value": notes},
+                ],
+                {"title": title, "category": cat, "amount": amt_f, "paymentMode": mode, "notes": notes},
+            )
+            return {"proposed": True, "amount": amt_f}, act
+
+        if name == "propose_restock":
+            if not is_admin:
+                return {"error": "Only Admins can restock products"}, None
+            pq = (args.get("product_query") or "").strip()
+            qty = num(args.get("qty"))
+            if qty is None or qty <= 0:
+                return {"error": "Restock quantity must be greater than 0"}, None
+            prod, cands = _ai_match_product(M, pq)
+            if not prod:
+                if cands:
+                    return {"error": f"Multiple products matched '{pq}': " + ", ".join(p.name for p in cands) + ". Please specify exact name."}, None
+                return {"error": f"No product found matching '{pq}'."}, None
+            qty_f = round(float(qty), 3)
+            new_stock = round(float(prod.stock or 0) + qty_f, 3)
+            act = _sign_proposal(
+                "restock",
+                "Confirm Stock Addition",
+                f"+{qty_f} {prod.unit} to {prod.name}",
+                [
+                    {"label": "Product", "value": f"{prod.name} ({prod.sku})"},
+                    {"label": "Current stock", "value": f"{float(prod.stock or 0)} {prod.unit}"},
+                    {"label": "Add qty", "value": f"+{qty_f} {prod.unit}"},
+                    {"label": "New stock", "value": f"{new_stock} {prod.unit}"},
+                ],
+                {"productId": prod.id, "qty": qty_f},
+            )
+            return {"proposed": True, "product": _safe_prod(prod)}, act
+
+        if name == "propose_bill":
+            try:
+                cname = clean_name(args.get("customer_name"), "Customer name")
+                cphone = clean_phone(args.get("customer_phone"), required=True, label="Customer phone")
+            except ApiError as exc:
+                return {"error": exc.message}, None
+            mode = (args.get("payment_mode") or "cash").strip().lower()
+            if mode not in ("cash", "upi", "card", "credit"):
+                mode = "cash"
+            disc_val = num(args.get("discount", 0))
+            if disc_val is None or disc_val < 0:
+                disc_val = Decimal(0)
+            raw_items = args.get("items") or []
+            if not raw_items:
+                return {"error": "Provide at least one product and quantity"}, None
+
+            resolved = []
+            line_summary = []
+            subtotal = Decimal(0)
+            gst = Decimal(0)
+            for ri in raw_items:
+                pq = (ri.get("product_query") or "").strip()
+                qty = num(ri.get("qty"))
+                if qty is None or qty <= 0:
+                    return {"error": f"Invalid quantity for '{pq}'"}, None
+                prod, cands = _ai_match_product(M, pq)
+                if not prod:
+                    if cands:
+                        return {"error": f"Multiple products matched '{pq}': " + ", ".join(p.name for p in cands) + ". Please use exact name."}, None
+                    return {"error": f"No product found matching '{pq}'."}, None
+                if (prod.stock or Decimal(0)) < qty:
+                    return {"error": f"Not enough stock for {prod.name} (available: {float(prod.stock or 0)} {prod.unit})"}, None
+                amt = q2(prod.price * qty)
+                item_gst = q2(amt * (prod.gst_percent or Decimal(0)) / 100)
+                subtotal += amt
+                gst += item_gst
+                resolved.append({"productId": prod.id, "qty": float(qty)})
+                line_summary.append(f"{float(qty)} x {prod.name} (Rs.{float(amt):,.2f})")
+
+            disc = q2(min(disc_val, subtotal + gst))
+            total = q2(subtotal + gst - disc)
+            act = _sign_proposal(
+                "bill",
+                "Confirm Customer Bill",
+                f"{cname} ({cphone}) — Total Rs.{float(total):,.2f}",
+                [
+                    {"label": "Customer", "value": f"{cname} ({cphone})"},
+                    {"label": "Payment", "value": mode.upper()},
+                    {"label": "Items", "value": ", ".join(line_summary)},
+                    {"label": "Subtotal + GST", "value": f"Rs.{float(subtotal):,.2f} + Rs.{float(gst):,.2f}"},
+                    {"label": "Grand Total", "value": f"Rs.{float(total):,.2f}"},
+                ],
+                {
+                    "customerName": cname,
+                    "customerPhone": cphone,
+                    "discount": float(disc),
+                    "paymentMode": mode,
+                    "items": resolved,
+                },
+            )
+            return {"proposed": True, "total": float(total)}, act
+
+        return {"error": f"Unknown tool: {name}"}, None
+
+    return exec_tool
+
+
+@app.get("/api/ai/status")
+@login_required
+def ai_status():
+    return jsonify(ai_agent.provider_status())
+
+
+@app.post("/api/ai/chat")
+@login_required
+def ai_chat():
+    d = request.get_json(silent=True) or {}
+    msg = (d.get("message") or "").strip()
+    if not msg:
+        raise ApiError("Message is required")
+    history = d.get("history") if isinstance(d.get("history"), list) else []
+    sid = current_shop_id()
+    shop = db.session.get(Shop, sid)
+    ctx = {
+        "shopId": sid,
+        "shopName": shop.name if shop else APP_NAME,
+        "userName": session["name"],
+        "role": session["role"],
+        "isAdmin": session["role"] == "admin",
+    }
+    exec_tool = _ai_tool_runner(sid, session["uid"], session["name"], session["role"])
+    result = ai_agent.run_agent_chat(msg[:1500], history, ctx, exec_tool)
+    return jsonify(result)
+
+
+@app.post("/api/ai/confirm")
+@login_required
+def ai_confirm():
+    d = request.get_json(silent=True) or {}
+    token = (d.get("token") or "").strip()
+    data = ai_agent.read_action_token(app.config["SECRET_KEY"], token)
+    if not data:
+        raise ApiError("Confirmation expired or invalid. Please ask NexaAI again.", 400)
+    if data.get("sid") != current_shop_id() or data.get("uid") != session.get("uid"):
+        raise ApiError("Unauthorized confirmation for this shop or user", 403)
+
+    atype = data.get("type")
+    payload = data.get("payload") or {}
+    sid = current_shop_id()
+    is_admin = session.get("role") == "admin"
+
+    if atype == "bill":
+        bill = _create_bill_for_shop(sid, payload, session["name"])
+        return jsonify(ok=True, actionType="bill", message=f"Saved bill {bill['billNo']}!", result=bill), 201
+    if atype == "expense":
+        if not is_admin:
+            raise ApiError("Admin only", 403)
+        exp = _create_expense_for_shop(sid, payload, session["name"])
+        return jsonify(ok=True, actionType="expense", message=f"Recorded expense '{exp['title']}'!", result=exp), 201
+    if atype == "restock":
+        if not is_admin:
+            raise ApiError("Admin only", 403)
+        prod = _restock_product_for_shop(sid, int(payload["productId"]), payload["qty"])
+        return jsonify(ok=True, actionType="restock", message=f"Updated stock for {prod['name']} -> {prod['stock']} {prod['unit']}!", result=prod), 200
+    raise ApiError("Unsupported action type", 400)
 
 
 @app.get("/api/export/csv")

@@ -252,6 +252,23 @@ class ShopBillingTestSuite(unittest.TestCase):
         self.assertEqual(summary["supplierDueTotal"], 200.0)
         self.assertEqual(summary["productCount"], 1)
 
+        # Add a second product + bill to verify high/low product sales for today and month
+        pid2 = self.client.post("/api/products", json={
+            "name": "Shampoo", "sku": "SH1", "price": 120, "costPrice": 90,
+            "stock": 20, "unit": "btl", "gstPercent": 0, "lowStockLimit": 2,
+        }).get_json()["id"]
+        self.client.post("/api/bills", json={
+            "customerName": "Kumar", "customerPhone": "9876543211", "discount": 0,
+            "paymentMode": "cash", "items": [{"productId": pid2, "qty": 4}],
+        })
+        summary2 = self.client.get("/api/reports/summary").get_json()
+        self.assertEqual(summary2["productSalesToday"]["high"][0]["name"], "Shampoo")
+        self.assertEqual(summary2["productSalesToday"]["high"][0]["qty"], 4.0)
+        self.assertEqual(summary2["productSalesToday"]["low"][0]["name"], "Soap")
+        self.assertEqual(summary2["productSalesToday"]["low"][0]["qty"], 0.0)
+        self.assertEqual(summary2["productSalesMonth"]["high"][0]["name"], "Shampoo")
+        self.assertEqual(summary2["productSalesMonth"]["low"][0]["name"], "Soap")
+
     def test_07_exports_support_and_shop_delete(self):
         self._register_shop(self.client, "Export Shop", "Admin", "exp@example.com")
         self.client.post("/api/products", json={

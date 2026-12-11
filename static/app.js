@@ -374,6 +374,27 @@ async function dashboard(v, forceRefresh = false) {
     }).join('') : `<p class="mute">No bills ${payMode === 'today' ? 'today' : 'this month'} yet.</p>`;
   };
 
+  let prodMode = 'today';
+  const drawProductSales = () => {
+    const ps = (prodMode === 'today' ? d.productSalesToday : d.productSalesMonth) || { high: [], low: [] };
+    const periodLabel = prodMode === 'today' ? 'today' : 'this month';
+    const renderRows = (rows, emptyMsg, isHigh) => rows.length ? rows.map((p, i) => `
+      <div class="line" style="padding:5px 0">
+        <span><span class="mute">#${i + 1}</span> ${esc(p.name)}</span>
+        <span><b class="${p.qty <= 0 ? 'warn-text' : (isHigh ? 'up-text' : '')}">${p.qty} ${esc(p.unit || 'sold')}</b> <span class="mute">(${money(p.revenue)})</span></span>
+      </div>`).join('') : `<p class="mute" style="margin:4px 0 0">${emptyMsg}</p>`;
+
+    $('#prodSalesBody').innerHTML = `
+      <div style="margin-bottom:12px">
+        <div class="line" style="padding:0 0 4px"><span class="badge up">High Selling (${periodLabel})</span><small class="mute">Most sold</small></div>
+        ${renderRows(ps.high || [], `No sales ${periodLabel} yet.`, true)}
+      </div>
+      <div style="border-top:1px dashed var(--line);padding-top:10px">
+        <div class="line" style="padding:0 0 4px"><span class="badge warn">Low Selling (${periodLabel})</span><small class="mute">Least / unsold</small></div>
+        ${renderRows(ps.low || [], 'No products added yet.', false)}
+      </div>`;
+  };
+
   v.innerHTML = `<div class="row"><h1>Dashboard</h1>
       <div class="dash-actions">
         <button id="goBill">+ New bill</button>
@@ -411,8 +432,9 @@ async function dashboard(v, forceRefresh = false) {
     </div>
     <div class="grid2-eq">
       <section class="card">
-        <div class="card-head"><h3>Top sellers, last 30 days</h3><small class="mute">By quantity</small></div>
-        ${d.top.length ? d.top.map((t, i) => `<div class="line"><span><span class="mute">#${i + 1}</span> ${esc(t.name)}</span><span><b>${t.qty} sold</b> <span class="mute">(${money(t.revenue)})</span></span></div>`).join('') : '<p class="mute">No sales yet. Make your first bill.</p>'}</section>
+        <div class="card-head"><h3>Product sales (High &amp; Low)</h3>
+          <div class="seg"><button type="button" data-ps="today" class="active">Today</button><button type="button" data-ps="month">Month</button></div></div>
+        <div id="prodSalesBody"></div></section>
       <section class="card">
         <div class="card-head"><h3>Running low</h3>${d.lowStockCount ? `<a href="#/products" class="mute" style="font-size:12px">View all (${d.lowStockCount})</a>` : ''}</div>
         <div id="lowList">${d.lowStock.length ? d.lowStock.map((p) => `<div class="line" style="align-items:center">
@@ -446,9 +468,25 @@ async function dashboard(v, forceRefresh = false) {
       payMode = btn.dataset.pm;
       document.querySelectorAll('[data-pm]').forEach((b) => b.classList.toggle('active', b === btn));
       drawPayments();
+  v.querySelectorAll('[data-ps]').forEach((btn) => {
+    btn.onclick = () => {
+      prodMode = btn.dataset.ps;
+      v.querySelectorAll('[data-ps]').forEach((b) => b.classList.toggle('active', b === btn));
+      drawProductSales();
+    };
+  });
+  drawProductSales();
     };
   });
   drawPayments();
+  v.querySelectorAll('[data-ps]').forEach((btn) => {
+    btn.onclick = () => {
+      prodMode = btn.dataset.ps;
+      v.querySelectorAll('[data-ps]').forEach((b) => b.classList.toggle('active', b === btn));
+      drawProductSales();
+    };
+  });
+  drawProductSales();
   $('#lowList').onclick = safe(async (e) => {
     const b = e.target.closest('[data-restock]');
     if (!b || !isAdmin) return;

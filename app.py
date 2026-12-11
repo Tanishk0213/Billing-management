@@ -2124,10 +2124,51 @@ def summary():
         month_sales += mt; month_count += mc; month_gst_out += f(m_gst)
     today_avg = round(today_total / today_count, 2) if today_count else 0.0
 
+    ret_subq = db.session.query(M.BillReturn.bill_id)
     top = db.session.query(M.BillItem.name, func.sum(M.BillItem.qty), func.sum(M.BillItem.amount)) \
         .join(M.Bill, M.Bill.id == M.BillItem.bill_id) \
-        .filter(M.Bill.created_at >= day0(today - timedelta(days=29))).group_by(M.BillItem.name) \
+        .filter(M.Bill.created_at >= day0(today - timedelta(days=29)), ~M.Bill.id.in_(ret_subq)).group_by(M.BillItem.name) \
         .order_by(func.sum(M.BillItem.qty).desc()).limit(5).all()
+
+    all_prods = db.session.query(M.Product.id, M.Product.name, M.Product.unit).all()
+    prod_ids = {p[0] for p in all_prods}
+    sales_rows = (
+        db.session.query(
+            M.BillItem.product_id,
+            M.BillItem.name,
+            func.sum(case((M.Bill.created_at >= today_start, M.BillItem.qty), else_=0)),
+            func.sum(case((M.Bill.created_at >= today_start, M.BillItem.amount), else_=0)),
+            func.sum(M.BillItem.qty),
+            func.sum(M.BillItem.amount),
+        )
+        .join(M.Bill, M.Bill.id == M.BillItem.bill_id)
+        .filter(M.Bill.created_at >= month_start, ~M.Bill.id.in_(ret_subq))
+        .group_by(M.BillItem.product_id, M.BillItem.name)
+        .all()
+    )
+
+    def _build_prod_sales(qty_idx, rev_idx):
+        by_pid = {}
+        extra_sold = []
+        for pid, name, t_qty, t_rev, m_qty, m_rev in sales_rows:
+            row = (t_qty, t_rev, m_qty, m_rev)
+            qty_val, rev_val = f(row[qty_idx]), f(row[rev_idx])
+            if pid and pid in prod_ids:
+                prev = by_pid.get(pid, (0.0, 0.0))
+                by_pid[pid] = (prev[0] + qty_val, prev[1] + rev_val)
+            elif qty_val > 0:
+                extra_sold.append(dict(name=name, unit="", qty=round(qty_val, 3), revenue=round(rev_val, 2)))
+        prod_entries = [
+            dict(name=p_name, unit=p_unit or "", qty=round(by_pid.get(pid, (0.0, 0.0))[0], 3), revenue=round(by_pid.get(pid, (0.0, 0.0))[1], 2))
+            for pid, p_name, p_unit in all_prods
+        ]
+        sold_all = [x for x in prod_entries if x["qty"] > 0] + extra_sold
+        high = sorted(sold_all, key=lambda x: (-x["qty"], -x["revenue"], x["name"].lower()))[:5]
+        low_list = sorted(prod_entries, key=lambda x: (x["qty"], x["revenue"], x["name"].lower()))[:5]
+        return dict(high=high, low=low_list)
+
+    product_sales_today = _build_prod_sales(0, 1)
+    product_sales_month = _build_prod_sales(2, 3)
 
     p_stats = db.session.query(
         func.count(M.Product.id),
@@ -2194,6 +2235,8 @@ def summary():
         days=days,
         paymentsToday=[modes_today[m] for m in ("cash", "upi", "card", "credit")],
         paymentsMonth=[modes_month[m] for m in ("cash", "upi", "card", "credit")],
+        productSalesToday=product_sales_today,
+        productSalesMonth=product_sales_month,
         top=[dict(name=n, qty=f(q), revenue=f(rev)) for n, q, rev in top],
         lowStock=[p.to_dict() for p in low],
         lowStockCount=int(p_stats[1] or 0), outOfStockCount=int(p_stats[2] or 0),

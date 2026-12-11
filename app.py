@@ -77,6 +77,21 @@ _EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
 _PHONE_RE = re.compile(r"^\d{10}$")
 _OTP_RE = re.compile(r"^\d{6}$")
 
+def clean_password(raw):
+    pw = raw or ""
+    if re.search(r"\s", pw):
+        raise ApiError("Password cannot contain spaces")
+    if (
+        len(pw) < 8
+        or not re.search(r"[A-Za-z]", pw)
+        or not re.search(r"\d", pw)
+        or not re.search(r"[^A-Za-z0-9]", pw)
+    ):
+        raise ApiError(
+            "Password must be at least 8 characters with a letter, a number, and a special character (e.g. @, #, $, !)"
+        )
+    return pw
+
 def clean_email(raw):
     val = (raw or "").strip().lower()
     if not val or not _EMAIL_RE.fullmatch(val) or ".." in val.split("@", 1)[0]:
@@ -1027,8 +1042,7 @@ def _create_shop_and_owner(shop_name, shop_address, shop_phone, name, email, pw,
     name = clean_name(name, "Owner name")
     email = clean_email(email)
     shop_phone = clean_phone(shop_phone, required=require_contact, label="Shop phone number")
-    if len(pw) < 6:
-        raise ApiError("Password must be at least 6 characters")
+    pw = clean_password(pw)
     if require_contact and not shop_address:
         raise ApiError("Shop address is required")
     if _email_exists(email):
@@ -1181,9 +1195,7 @@ def send_otp():
     shop_phone = clean_phone(d.get("shopPhone"), required=True, label="Shop phone number")
     name = clean_name(d.get("name"), "Owner name")
     email = clean_email(d.get("email"))
-    pw = d.get("password") or ""
-    if len(pw) < 6:
-        raise ApiError("Password must be at least 6 characters")
+    pw = clean_password(d.get("password"))
     if _email_exists(email):
         raise ApiError("Email already used")
 
@@ -1308,9 +1320,7 @@ def users_add():
     d = request.get_json(silent=True) or {}
     name = clean_name(d.get("name"), "Name")
     email = clean_email(d.get("email"))
-    pw = d.get("password") or ""
-    if len(pw) < 6:
-        raise ApiError("Password must be at least 6 characters")
+    pw = clean_password(d.get("password"))
     if _email_exists(email):
         raise ApiError("Email already used")
     sid = current_shop_id()

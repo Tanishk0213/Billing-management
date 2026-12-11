@@ -36,7 +36,7 @@ class ShopBillingTestSuite(unittest.TestCase):
             shop_app.ensure_shop_schema()
         self.client = shop_app.app.test_client()
 
-    def _register_shop(self, client, shop_name, owner_name, email, password="password123", address="12 Main Rd", phone="9876543210"):
+    def _register_shop(self, client, shop_name, owner_name, email, password="Password@123", address="12 Main Rd", phone="9876543210"):
         payload = {
             "shopName": shop_name,
             "shopAddress": address,
@@ -82,7 +82,7 @@ class ShopBillingTestSuite(unittest.TestCase):
         # Duplicate email rejected across shops
         dup = self.client.post("/api/auth/send-otp", json={
             "shopName": "Other", "shopAddress": "Addr", "shopPhone": "9999999999",
-            "name": "Other", "email": "siva@example.com", "password": "password123",
+            "name": "Other", "email": "siva@example.com", "password": "Password@123",
         })
         self.assertEqual(dup.status_code, 400)
 
@@ -109,7 +109,7 @@ class ShopBillingTestSuite(unittest.TestCase):
 
         # Add staff user (must stay in per-shop user table only)
         st = self.client.post("/api/users", json={
-            "name": "Cashier One", "email": "staff1@example.com", "password": "password123", "role": "staff"
+            "name": "Cashier One", "email": "staff1@example.com", "password": "Password@123", "role": "staff"
         })
         self.assertEqual(st.status_code, 201)
         with shop_app.app.app_context():
@@ -127,7 +127,7 @@ class ShopBillingTestSuite(unittest.TestCase):
 
         # Staff login & role restrictions
         staff_client = shop_app.app.test_client()
-        lg = staff_client.post("/api/auth/login", json={"email": "staff1@example.com", "password": "password123"})
+        lg = staff_client.post("/api/auth/login", json={"email": "staff1@example.com", "password": "Password@123"})
         self.assertEqual(lg.status_code, 200)
         self.assertEqual(lg.get_json()["user"]["role"], "staff")
         self.assertEqual(staff_client.post("/api/products", json={}).status_code, 403)
@@ -326,23 +326,39 @@ class ShopBillingTestSuite(unittest.TestCase):
         # Reject non-numeric or non-10-digit phone and invalid email on OTP/registration
         bad_phone = self.client.post("/api/auth/send-otp", json={
             "shopName": "Phone Shop", "shopAddress": "Main Rd", "shopPhone": "98abc12345",
-            "name": "Owner", "email": "owner@gmail.com", "password": "password123",
+            "name": "Owner", "email": "owner@gmail.com", "password": "Password@123",
         })
         self.assertEqual(bad_phone.status_code, 400)
 
         short_phone = self.client.post("/api/auth/send-otp", json={
             "shopName": "Phone Shop", "shopAddress": "Main Rd", "shopPhone": "98765",
-            "name": "Owner", "email": "owner@gmail.com", "password": "password123",
+            "name": "Owner", "email": "owner@gmail.com", "password": "Password@123",
         })
         self.assertEqual(short_phone.status_code, 400)
 
         bad_email = self.client.post("/api/auth/send-otp", json={
             "shopName": "Phone Shop", "shopAddress": "Main Rd", "shopPhone": "9876543210",
-            "name": "Owner", "email": "not-an-email", "password": "password123",
+            "name": "Owner", "email": "not-an-email", "password": "Password@123",
         })
         self.assertEqual(bad_email.status_code, 400)
 
+        # Reject weak passwords (missing number, missing special char, too short, spaces)
+        for weak_pw in ("Password@", "Password123", "Pa@1", "Pass @123"):
+            bad_pw = self.client.post("/api/auth/send-otp", json={
+                "shopName": "Phone Shop", "shopAddress": "Main Rd", "shopPhone": "9876543210",
+                "name": "Owner", "email": "owner@gmail.com", "password": weak_pw,
+            })
+            self.assertEqual(bad_pw.status_code, 400, weak_pw)
+
         self._register_shop(self.client, "Daily Shop", "Admin One", "daily@gmail.com")
+
+        # Staff creation rejects weak passwords and accepts strong ones
+        self.assertEqual(self.client.post("/api/users", json={
+            "name": "Staff Weak", "email": "weakstaff@gmail.com", "password": "password123", "role": "staff"
+        }).status_code, 400)
+        self.assertEqual(self.client.post("/api/users", json={
+            "name": "Staff Strong", "email": "strongstaff@gmail.com", "password": "Staff@123", "role": "staff"
+        }).status_code, 201)
 
         # Reject invalid phone on customer, supplier, bill, shop update, and support
         self.assertEqual(self.client.post("/api/customers", json={

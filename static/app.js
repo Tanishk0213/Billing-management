@@ -6,6 +6,23 @@ const safe = (fn) => async (...a) => { try { await fn(...a); } catch (e) { alert
 const spin = (dark = false) => `<span class="spin${dark ? ' dark' : ''}" aria-hidden="true"></span>`;
 const isValidEmail = (s) => /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(String(s || '').trim()) && !String(s || '').includes('..');
 const isValidPhone = (s) => /^\d{10}$/.test(String(s || '').trim());
+function passwordError(raw) {
+  const pw = String(raw || '');
+  if (/\s/.test(pw)) return 'Password cannot contain spaces';
+  if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw) || !/[^A-Za-z0-9]/.test(pw)) {
+    return 'Password must be at least 8 characters with a letter, a number, and a special character (e.g. Shop@123)';
+  }
+  return '';
+}
+function updatePwHint(el, hintEl, example = 'Shop@123') {
+  if (!hintEl) return;
+  const val = String(el?.value || '');
+  const ok = val.length > 0 && !passwordError(val);
+  hintEl.classList.toggle('ok', ok);
+  hintEl.textContent = ok
+    ? 'Strong password — meets all rules'
+    : `Min 8 chars with a letter, a number & a special char (e.g. ${example})`;
+}
 
 document.addEventListener('input', (e) => {
   const el = e.target;
@@ -183,6 +200,13 @@ function setLoginMode(mode) {
   $('#loginModePill').className = isReg ? 'badge warn' : 'badge up';
   show('#shopBox', isReg);
   show('#nameBox', isReg);
+  show('#pwRuleHint', isReg);
+  const pwEl = $('#loginPw');
+  if (pwEl) {
+    pwEl.minLength = isReg ? 8 : 1;
+    pwEl.placeholder = isReg ? 'Min 8 chars (e.g. Shop@123)' : 'Enter your password';
+  }
+  updatePwHint(pwEl, $('#pwRuleHint'));
   $('#shopBox input[name="shopName"]').required = isReg;
   $('#shopBox input[name="shopAddress"]').required = isReg;
   $('#shopBox input[name="shopPhone"]').required = isReg;
@@ -220,6 +244,10 @@ $('#tabLogin').onclick = () => setLoginMode('login');
 $('#tabReg').onclick = () => setLoginMode('register');
 const emailInput = $('#loginForm input[name="email"]');
 if (emailInput) emailInput.addEventListener('input', () => { if (otpSent) resetOtpState(); });
+const loginPwInput = $('#loginPw');
+if (loginPwInput) loginPwInput.addEventListener('input', () => {
+  if (loginMode === 'register') updatePwHint(loginPwInput, $('#pwRuleHint'));
+});
 $('#togglePw').onclick = () => {
   const pw = $('#loginPw');
   const showPw = pw.type === 'password';
@@ -242,6 +270,8 @@ async function sendOtpRequest(fromResend = false) {
     const body = Object.fromEntries(new FormData($('#loginForm')));
     if (!isValidEmail(body.email)) throw new Error('Enter a valid email address (e.g. name@gmail.com)');
     if (!isValidPhone(body.shopPhone)) throw new Error('Shop phone number must be exactly 10 digits');
+    const pwMsg = passwordError(body.password);
+    if (pwMsg) throw new Error(pwMsg);
     const d = await api('/auth/send-otp', { method: 'POST', body });
     otpSent = true;
     show('#otpBox', true);
@@ -275,6 +305,8 @@ $('#loginForm').onsubmit = async (e) => {
     if (!isValidEmail(body.email)) throw new Error('Enter a valid email address (e.g. name@gmail.com)');
     if (loginMode === 'register') {
       if (!isValidPhone(body.shopPhone)) throw new Error('Shop phone number must be exactly 10 digits');
+      const pwMsg = passwordError(body.password);
+      if (pwMsg) throw new Error(pwMsg);
       if (!/^\d{6}$/.test(String(body.otp || '').trim())) throw new Error('Verification code must be 6 digits');
     }
     btn.disabled = true;
@@ -577,7 +609,7 @@ async function products(v) {
         <button type="button" class="ghost" id="gridBtn">Quick Bulk Grid</button>
         <button id="addBtn">Add product</button></div>` : ''}</div>
     <div id="formBox"></div>
-    <input id="q" placeholder="Search by name or barcode" style="margin-bottom:12px">
+    <input id="q" placeholder="Search by product name or code..." style="margin-bottom:12px">
     <div class="card scroll"><table><thead><tr><th>Name</th><th>Code</th><th class="r">Price</th><th class="r">GST</th><th class="r">Stock</th>${isAdmin ? '<th></th>' : ''}</tr></thead><tbody id="rows"></tbody></table></div>`;
 
   const draw = () => {
@@ -625,9 +657,9 @@ async function products(v) {
             const badName = !String(r.name || '').trim();
             const badPrice = r.price === '' || Number(r.price) < 0 || Number.isNaN(Number(r.price));
             return `<tr><td class="mute">${i + 1}</td>
-              <td><input data-i="${i}" data-f="name" class="${badName ? 'bad' : ''}" value="${esc(r.name)}" placeholder="Item name"></td>
+              <td><input data-i="${i}" data-f="name" class="${badName ? 'bad' : ''}" value="${esc(r.name)}"></td>
               <td><input data-i="${i}" data-f="sku" value="${esc(r.sku)}"></td>
-              <td><input data-i="${i}" data-f="price" type="number" min="0" step="any" class="${badPrice ? 'bad' : ''}" value="${esc(r.price)}" placeholder="0"></td>
+              <td><input data-i="${i}" data-f="price" type="number" min="0" step="any" class="${badPrice ? 'bad' : ''}" value="${esc(r.price)}"></td>
               <td><input data-i="${i}" data-f="costPrice" type="number" min="0" step="any" value="${esc(r.costPrice)}"></td>
               <td><input data-i="${i}" data-f="stock" type="number" min="0" step="any" value="${esc(r.stock)}"></td>
               <td><input data-i="${i}" data-f="unit" value="${esc(r.unit)}"></td>
@@ -902,10 +934,10 @@ async function billing(v) {
       </div></div>
     <div class="bill-tabs" id="billTabs"></div>
     <div class="billing">
-      <section class="card"><input id="q" autofocus placeholder="Scan barcode or type item, ↓↑ pick, Enter add"><div id="results"><p class="mute">Search an item to add it to the bill.</p></div></section>
+      <section class="card"><input id="q" autofocus placeholder="Scan barcode or search item..."><div id="results"><p class="mute">Search an item to add it to the bill.</p></div></section>
       <form id="billForm" class="card"><table><thead><tr><th>Item</th><th class="r">Qty *</th><th class="r">Amount</th><th></th></tr></thead><tbody id="cart"></tbody></table>
         <div class="form-grid" style="margin-top:12px">
-          <div><label>Customer name *</label><input id="cn" required placeholder="Required"></div>
+          <div><label>Customer name *</label><input id="cn" required></div>
           <div><label>Phone *</label><input id="cp" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required placeholder="10-digit mobile"></div>
           <div><label>Discount (₹) *</label><input id="disc" type="number" min="0" step="any" value="0" required></div>
           <div><label>Payment *</label><select id="mode" required><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="credit">Credit (Udhaar)</option></select></div></div>
@@ -1107,7 +1139,7 @@ async function bills(v) {
   let list = [];
   v.innerHTML = `<div class="row"><h1>Bills</h1>${isAdmin ? '<button class="ghost" id="showRet">Returns log</button>' : ''}</div>
     <div id="retBox"></div>
-    <div class="form-grid" style="margin-bottom:12px"><input id="s" placeholder="Bill no, customer, phone">
+    <div class="form-grid" style="margin-bottom:12px"><input id="s" placeholder="Search bill no, customer, or phone...">
     <div><label>From</label><input id="from" type="date"></div><div><label>To</label><input id="to" type="date"></div></div>
     <div class="card scroll"><table><thead><tr><th>Bill</th><th>Date</th><th>Customer</th><th>Paid by</th><th class="r">Total</th><th></th></tr></thead><tbody id="rows"></tbody></table></div><p id="sum"></p>`;
   const load = async () => {
@@ -1156,16 +1188,16 @@ async function buying(v) {
       </div></div>
     <div class="billing">
       <section class="card">
-        <div class="row" style="margin-bottom:8px"><input id="q" autofocus placeholder="Search product or scan barcode, Enter"><button type="button" class="ghost" id="quickNew" style="white-space:nowrap">+ New item</button></div>
+        <div class="row" style="margin-bottom:8px"><input id="q" autofocus placeholder="Search product or scan barcode..."><button type="button" class="ghost" id="quickNew" style="white-space:nowrap">+ New item</button></div>
         <div id="quickForm"></div>
         <div id="results"><p class="mute">Search a product to add to this purchase bill.</p></div>
       </section>
       <form id="buyForm" class="card">
         <div class="scroll"><table><thead><tr><th>Item</th><th class="r">Qty *</th><th class="r">Buy rate (₹) *</th><th class="r">GST % *</th><th class="r">Amount</th><th></th></tr></thead><tbody id="cart"></tbody></table></div>
         <div class="form-grid" style="margin-top:12px">
-          <div><label>Supplier name *</label><input id="sn" required placeholder="Required"></div>
+          <div><label>Supplier name *</label><input id="sn" required></div>
           <div><label>Supplier phone *</label><input id="sp" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required placeholder="10-digit mobile"></div>
-          <div><label>Supplier bill no *</label><input id="sb" required placeholder="Required"></div>
+          <div><label>Supplier bill no *</label><input id="sb" required></div>
           <div><label>Discount (₹) *</label><input id="disc" type="number" min="0" step="any" value="0" required></div>
           <div><label>Payment *</label><select id="mode" required><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="credit">Credit (Due)</option></select></div>
         </div>
@@ -1324,7 +1356,7 @@ async function purchases(v) {
   if (user.role !== 'admin') { v.innerHTML = '<p class="err">Admin only</p>'; return; }
   let list = [];
   v.innerHTML = `<div class="row"><h1>Purchase bills</h1><button id="newBuy">+ Buy stock</button></div>
-    <div class="form-grid" style="margin-bottom:12px"><input id="s" placeholder="Purchase no, supplier, phone, bill no">
+    <div class="form-grid" style="margin-bottom:12px"><input id="s" placeholder="Search purchase no, supplier, or bill no...">
     <div><label>From</label><input id="from" type="date"></div><div><label>To</label><input id="to" type="date"></div></div>
     <div class="card scroll"><table><thead><tr><th>Purchase</th><th>Date</th><th>Supplier</th><th>Supplier bill</th><th>Paid by</th><th class="r">Total</th><th></th></tr></thead><tbody id="rows"></tbody></table></div><p id="sum"></p>`;
   $('#newBuy').onclick = () => (location.hash = '#/buying');
@@ -1354,7 +1386,7 @@ async function customers(v) {
       <div><label>Opening Udhaar (₹) *</label><input name="creditBalance" type="number" min="0" step="any" value="0" required></div>
     </div><button style="margin-top:12px">Add customer</button></form>
     <div id="payPanel"></div>
-    <input id="q" placeholder="Search customer name or phone" style="margin-bottom:12px">
+    <input id="q" placeholder="Search customer name or phone..." style="margin-bottom:12px">
     <div class="card scroll"><table><thead><tr><th>Name</th><th>Phone</th><th class="r">Pending Udhaar</th><th></th></tr></thead><tbody id="rows"></tbody></table></div><p id="sum"></p>`;
   const load = async () => {
     await swrFetch('/customers?search=' + encodeURIComponent($('#q').value), '#/customers', (rows) => {
@@ -1382,7 +1414,7 @@ async function customers(v) {
         <div class="form-grid">
           <div><label>Amount (₹) *</label><input name="amount" type="number" min="0.01" max="${c.creditBalance}" step="any" value="${c.creditBalance}" required></div>
           <div><label>Mode *</label><select name="paymentMode" required><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option></select></div>
-          <div><label>Note *</label><input name="note" required placeholder="e.g. Part payment"></div>
+          <div><label>Note *</label><input name="note" required></div>
         </div>
         <div class="row" style="justify-content:flex-end;margin:10px 0 0"><button type="button" class="ghost" id="pcCancel">Cancel</button><button>Save payment</button></div></form>`;
       $('#pcCancel').onclick = () => ($('#payPanel').innerHTML = '');
@@ -1415,7 +1447,7 @@ async function suppliers(v) {
       <div><label>Opening due (₹) *</label><input name="dueBalance" type="number" min="0" step="any" value="0" required></div>
     </div><button style="margin-top:12px">Add supplier</button></form>
     <div id="payPanel"></div>
-    <input id="q" placeholder="Search supplier name or phone" style="margin-bottom:12px">
+    <input id="q" placeholder="Search supplier name or phone..." style="margin-bottom:12px">
     <div class="card scroll"><table><thead><tr><th>Supplier</th><th>Phone</th><th class="r">Pending Due</th><th></th></tr></thead><tbody id="rows"></tbody></table></div><p id="sum"></p>`;
   const load = async () => {
     await swrFetch('/suppliers?search=' + encodeURIComponent($('#q').value), '#/suppliers', (rows) => {
@@ -1443,7 +1475,7 @@ async function suppliers(v) {
         <div class="form-grid">
           <div><label>Amount (₹) *</label><input name="amount" type="number" min="0.01" max="${s.dueBalance}" step="any" value="${s.dueBalance}" required></div>
           <div><label>Mode *</label><select name="paymentMode" required><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option></select></div>
-          <div><label>Note *</label><input name="note" required placeholder="e.g. Bill settlement"></div>
+          <div><label>Note *</label><input name="note" required></div>
         </div>
         <div class="row" style="justify-content:flex-end;margin:10px 0 0"><button type="button" class="ghost" id="psCancel">Cancel</button><button>Record payment</button></div></form>`;
       $('#psCancel').onclick = () => ($('#payPanel').innerHTML = '');
@@ -1471,13 +1503,13 @@ async function expenses(v) {
   let list = [];
   v.innerHTML = `<h1>Expenses</h1>
     <form class="card" id="ef"><div class="form-grid">
-      <div><label>Title *</label><input name="title" required placeholder="e.g. Shop rent, EB bill"></div>
+      <div><label>Title *</label><input name="title" required></div>
       <div><label>Category *</label><select name="category" required><option value="rent">Rent</option><option value="electricity">Electricity / EB</option><option value="salary">Salary</option><option value="transport">Transport</option><option value="maintenance">Maintenance</option><option value="general">General</option></select></div>
       <div><label>Amount (₹) *</label><input name="amount" type="number" min="0.01" step="any" required></div>
       <div><label>Mode *</label><select name="paymentMode" required><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option></select></div>
-      <div><label>Notes *</label><input name="notes" required placeholder="Details"></div>
+      <div><label>Notes *</label><input name="notes" required></div>
     </div><button style="margin-top:12px">Add expense</button></form>
-    <div class="form-grid" style="margin-bottom:12px"><input id="s" placeholder="Search expense title, category, notes">
+    <div class="form-grid" style="margin-bottom:12px"><input id="s" placeholder="Search expenses by title, category, or notes...">
       <div><label>From</label><input id="from" type="date"></div><div><label>To</label><input id="to" type="date"></div></div>
     <div class="card scroll"><table><thead><tr><th>Date</th><th>Title</th><th>Category</th><th>Mode</th><th>Notes</th><th class="r">Amount</th><th></th></tr></thead><tbody id="rows"></tbody></table></div><p id="sum"></p>`;
   const load = async () => {
@@ -1506,7 +1538,7 @@ async function expenses(v) {
 /* ---------- stock log ---------- */
 async function stockLog(v) {
   if (user.role !== 'admin') { v.innerHTML = '<p class="err">Admin only</p>'; return; }
-  v.innerHTML = `<h1>Stock log</h1><input id="q" placeholder="Search product, ref no (INV / PUR / RET), or reason" style="margin-bottom:12px">
+  v.innerHTML = `<h1>Stock log</h1><input id="q" placeholder="Search product, ref no, or reason..." style="margin-bottom:12px">
     <div class="card scroll"><table><thead><tr><th>Date</th><th>Product</th><th>Reason</th><th>Ref no</th><th class="r">Qty change</th><th>By</th></tr></thead><tbody id="rows"></tbody></table></div>`;
   const load = async () => {
     await swrFetch('/stock-logs?search=' + encodeURIComponent($('#q').value), '#/stock-log', (list) => {
@@ -1573,8 +1605,8 @@ async function staff(v) {
       </div>
     </div>
     <form class="card" id="sf" autocomplete="off"><h3>Add staff</h3><div class="form-grid">
-    <div><label>Name *</label><input name="name" autocomplete="off" required></div><div><label>Email *</label><input name="email" type="email" autocomplete="off" required></div>
-    <div><label>Password *</label><input name="password" type="password" minlength="6" autocomplete="new-password" required></div>
+    <div><label>Name *</label><input name="name" autocomplete="off" required></div><div><label>Email *</label><input name="email" type="email" placeholder="staff@gmail.com" autocomplete="off" required></div>
+    <div><label>Password *</label><div class="pw-wrap"><input id="staffPw" name="password" type="password" minlength="8" placeholder="Min 8 chars (e.g. Staff@123)" autocomplete="new-password" required><button type="button" id="toggleStaffPw" class="pw-toggle" aria-label="Show password">Show</button></div><small id="staffPwHint" class="pw-hint">Min 8 chars with a letter, a number &amp; a special char (e.g. Staff@123)</small></div>
     <div><label>Role *</label><select name="role" required><option value="staff">Staff (billing)</option><option value="admin">Admin</option></select></div></div>
     <button style="margin-top:12px">Add staff</button></form>
     <div class="card scroll"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>`;
@@ -1598,11 +1630,25 @@ async function staff(v) {
         <td class="r"><button class="danger" data-id="${u.id}">Remove</button></td></tr>`).join('');
     });
   };
+  $('#toggleStaffPw').onclick = () => {
+    const pw = $('#staffPw');
+    const showPw = pw.type === 'password';
+    pw.type = showPw ? 'text' : 'password';
+    $('#toggleStaffPw').textContent = showPw ? 'Hide' : 'Show';
+  };
+  $('#staffPw').oninput = () => updatePwHint($('#staffPw'), $('#staffPwHint'), 'Staff@123');
   $('#sf').onsubmit = safe(async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
     if (!isValidEmail(body.email)) throw new Error('Enter a valid email address');
-    await api('/users', { method: 'POST', body }); e.target.reset(); await load();
+    const pwMsg = passwordError(body.password);
+    if (pwMsg) throw new Error(pwMsg);
+    await api('/users', { method: 'POST', body });
+    e.target.reset();
+    $('#staffPw').type = 'password';
+    $('#toggleStaffPw').textContent = 'Show';
+    updatePwHint($('#staffPw'), $('#staffPwHint'), 'Staff@123');
+    await load();
   });
   $('#rows').onclick = safe(async (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1619,7 +1665,7 @@ function buildSupportFormHtml(showClose = false) {
   const phone = user ? (cfg.phone || '') : '';
   return `<form class="sup-form" style="display:grid;gap:10px">
     <div class="form-grid">
-      <div><label>Your name *</label><input name="name" value="${esc(name)}" placeholder="Full name" required></div>
+      <div><label>Your name *</label><input name="name" value="${esc(name)}" required></div>
       <div><label>Your email *</label><input name="email" type="email" value="${esc(email)}" placeholder="you@gmail.com" required></div>
       <div><label>Phone (optional)</label><input name="phone" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" value="${esc(phone)}" placeholder="10-digit mobile"></div>
       <div><label>Issue category *</label>
@@ -1633,8 +1679,8 @@ function buildSupportFormHtml(showClose = false) {
         </select>
       </div>
     </div>
-    <div><label>Subject *</label><input name="subject" maxlength="150" placeholder="Short summary of the issue" required></div>
-    <div><label>Issue details *</label><textarea name="message" rows="4" minlength="5" placeholder="Describe what happened, screen name, or any error message..." required style="width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:10px;font:inherit;resize:vertical"></textarea></div>
+    <div><label>Subject *</label><input name="subject" maxlength="150" required></div>
+    <div><label>Issue details *</label><textarea name="message" rows="4" minlength="5" placeholder="Briefly describe what happened or any error message..." required style="width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:10px;font:inherit;resize:vertical"></textarea></div>
     <div>
       <label>Attach photo / screenshot (optional, PNG/JPG/WebP)</label>
       <input type="file" class="sup-photo" accept="image/png,image/jpeg,image/webp,image/gif">

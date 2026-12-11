@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=9">
+  <link rel="stylesheet" href="/static/style.css?v=10">
   <style id="printPageStyle"></style>
 </head>
 
@@ -37,15 +37,15 @@
           <div><label>Shop phone number *</label><input name="shopPhone" type="tel" inputmode="numeric" maxlength="10"
               pattern="[0-9]{10}" placeholder="10-digit mobile number" autocomplete="off"></div>
         </div>
-        <div id="nameBox" class="hidden"><label>Owner name *</label><input name="name" placeholder="Owner full name"
-            autocomplete="off"></div>
-        <div><label>Email *</label><input name="email" type="email" autocomplete="off" required></div>
+        <div id="nameBox" class="hidden"><label>Owner name *</label><input name="name" autocomplete="off"></div>
+        <div><label>Email *</label><input name="email" type="email" placeholder="name@gmail.com" autocomplete="off" required></div>
         <div>
           <label>Password *</label>
           <div class="pw-wrap">
-            <input id="loginPw" name="password" type="password" minlength="6" autocomplete="new-password" required>
+            <input id="loginPw" name="password" type="password" placeholder="Enter password" autocomplete="new-password" required>
             <button type="button" id="togglePw" class="pw-toggle" aria-label="Show password">Show</button>
           </div>
+          <small id="pwRuleHint" class="pw-hint hidden">Min 8 chars with a letter, a number &amp; a special char (e.g. Shop@123)</small>
         </div>
         <div id="otpBox" class="hidden">
           <div id="otpInfo" class="otp-info"></div>
@@ -110,7 +110,7 @@
       <span id="loaderText" class="loader-text">Loading...</span>
     </div>
   </div>
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 
 </html>
